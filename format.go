@@ -1,6 +1,6 @@
 package vips
 
-import "fileforge-desktop/vips/internal/core"
+import "github.com/IvanDec0/go-vips/internal/core"
 
 // IsSVG reports whether data looks like a textual SVG document.
 func IsSVG(data []byte) bool { return core.IsSVG(data) }

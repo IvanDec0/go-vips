@@ -1,6 +1,6 @@
 package vips
 
-import "fileforge-desktop/vips/internal/engine"
+import "github.com/IvanDec0/go-vips/internal/engine"
 
 // Configure applies process-global libvips tuning. libvips is process-global,
 // so the last call wins; call it at startup before concurrent work begins.

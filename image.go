@@ -1,8 +1,8 @@
 package vips
 
 import (
-	"fileforge-desktop/vips/internal/core"
-	"fileforge-desktop/vips/internal/engine"
+	"github.com/IvanDec0/go-vips/internal/core"
+	"github.com/IvanDec0/go-vips/internal/engine"
 )
 
 // Image is a handle to a libvips image pipeline. It is safe for concurrent

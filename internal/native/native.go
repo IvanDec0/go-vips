@@ -14,7 +14,7 @@ import (
 	"strings"
 	"unsafe"
 
-	"fileforge-desktop/vips/internal/core"
+	"github.com/IvanDec0/go-vips/internal/core"
 )
 
 // Image is an opaque handle to a libvips VipsImage. Each handle owns one

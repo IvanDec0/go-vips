@@ -4,8 +4,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"fileforge-desktop/vips/internal/core"
-	"fileforge-desktop/vips/internal/native"
+	"github.com/IvanDec0/go-vips/internal/core"
+	"github.com/IvanDec0/go-vips/internal/native"
 )
 
 var (

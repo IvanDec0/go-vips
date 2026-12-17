@@ -1,6 +1,6 @@
 package vips
 
-import "fileforge-desktop/vips/internal/core"
+import "github.com/IvanDec0/go-vips/internal/core"
 
 // Sentinel errors returned by the library. Use errors.Is to test them.
 var (

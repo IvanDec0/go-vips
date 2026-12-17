@@ -1,6 +1,6 @@
 package vips
 
-import "fileforge-desktop/vips/internal/core"
+import "github.com/IvanDec0/go-vips/internal/core"
 
 // WithAccess sets the libvips loader access mode.
 func WithAccess(mode AccessMode) LoadOption { return core.WithAccess(mode) }

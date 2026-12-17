@@ -1,6 +1,6 @@
 package vips
 
-import "fileforge-desktop/vips/internal/core"
+import "github.com/IvanDec0/go-vips/internal/core"
 
 // Domain types live in an internal package so the public facade and the
 // execution engine share one definition without import cycles. Aliases keep

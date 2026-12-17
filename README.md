@@ -8,21 +8,25 @@ bridge. It has no dependencies on FileForge or any other application package.
 The implementation is split into internal packages with a strict dependency
 direction (`core <- native <- engine <- public vips`):
 
-- `vips/` — public facade only: `api.go`, `image.go`, `types.go`, `errors.go`,
+- Public facade (module root): `api.go`, `image.go`, `types.go`, `errors.go`,
   `format.go`, `options.go`, `doc.go`.
-- `vips/internal/core/` — pure Go domain model: enums, options, metadata/EXIF
+- `internal/core/` — pure Go domain model: enums, options, metadata/EXIF
   structs, sentinel errors and magic-byte format sniffing. No CGo.
-- `vips/internal/native/` — the only CGo package. Owns `bridge.h`, `bridge.c`,
+- `internal/native/` — the only CGo package. Owns `bridge.h`, `bridge.c`,
   opaque `native.Image` handles and every libvips call. No pipeline policy.
-- `vips/internal/engine/` — orchestration: process config, capability probes,
+- `internal/engine/` — orchestration: process config, capability probes,
   loader options, metadata extraction, transform pipeline, encoder dispatch and
   the image handle lifecycle.
 
-To copy the directory into another module at `yourmodule/vips`, move `vips/`
-there and update the `fileforge-desktop/vips/internal/...` import prefix in the
-handful of internal files to `yourmodule/vips/internal/...`; there are no
-external module dependencies. If the package later becomes its own module, add
-a `go.mod` inside `vips/` and update that same prefix once.
+This repository is the standalone Go module `github.com/IvanDec0/go-vips`:
+
+```go
+import "github.com/IvanDec0/go-vips"
+```
+
+It has no external Go module dependencies. Building and testing the CGo bridge
+requires libvips 8.18+ with development headers discoverable through
+`pkg-config vips`.
 
 ## Features
 

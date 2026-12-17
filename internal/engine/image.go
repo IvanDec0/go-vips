@@ -4,8 +4,8 @@ import (
 	"runtime"
 	"sync"
 
-	"fileforge-desktop/vips/internal/core"
-	"fileforge-desktop/vips/internal/native"
+	"github.com/IvanDec0/go-vips/internal/core"
+	"github.com/IvanDec0/go-vips/internal/native"
 )
 
 // Image is a handle to a libvips image pipeline. It is safe for concurrent
