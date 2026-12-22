@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	out := "basic.webp"
+	out := "basic.png"
 	if len(os.Args) > 1 {
 		out = os.Args[1]
 	}
@@ -26,8 +26,7 @@ func main() {
 
 	data, err := vips.Transform(source, vips.Options{
 		Width:         240,
-		Type:          vips.FormatWebP,
-		Quality:       82,
+		Type:          vips.FormatPNG,
 		StripMetadata: true,
 	})
 	if err != nil {

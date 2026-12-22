@@ -4,6 +4,56 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [v0.3.0] - 2026-12-22
+
+### Changed
+
+- **Pure-Go rewrite.** Removed the CGo bridge and the libvips dependency
+  entirely. The module now uses only the Go standard library and builds with
+  `CGO_ENABLED=0`.
+- Architecture is now `core <- raster <- codec <- engine <- vips`:
+  `internal/raster` owns pixel algorithms, `internal/codec` owns decoders,
+  encoders, EXIF and metadata, and `internal/engine` orchestrates handles,
+  pipelines and operations.
+- `OpenFile` and `OpenReader` read the input into memory instead of lazy
+  decoding; `Image.Clone` now deep-copies pixels and metadata.
+- `Version` returns the pure-Go engine version; `MajorVersion`,
+  `MinorVersion` and `MicroVersion` return 0.
+- `Configure` retains the public configuration API; concurrency is reported
+  by `EffectiveConcurrency` and cache settings are stored for compatibility.
+- `OpenReader` and `TransformReader` are fully supported without libvips.
+- Encoders dispatch through the pure-Go codec registry.
+
+### Added
+
+- Pure-Go codecs with load and save support for JPEG, PNG, GIF, BMP,
+  PPM/PGM/PBM/PNM/PAM, QOI and baseline TIFF.
+- Pure-Go EXIF parsing for JPEG APP1, PNG `eXIf` chunks and TIFF orientation.
+- Pure-Go raster operations: separable resampling (nearest, bilinear, bicubic,
+  Lanczos2/3, nohalo/LBB fallback), shrink/reduce/zoom, extract, embed with
+  extend modes, flip/flop, 90° and arbitrary rotation, trim, saliency
+  smartcrop, join, flatten, add alpha, linear, gamma, invert, normalize,
+  histogram equalisation, median filter, Gaussian blur, unsharp-mask sharpen
+  and LCh modulation.
+- Pure-Go compositing with all Porter-Duff and blend modes, opacity and
+  automatic alpha handling.
+- Built-in 5x7 bitmap text renderer for `TextImage` and `DrawText`.
+- Go `image.Image` interop (`OpenGoImage`, `EncodeGoImage`, `Decode`,
+  `ToGoImage`) backed directly by the raster buffer.
+- Pure-Go format capability probes (`FormatCapabilities`,
+  `IsLoadSupported`, `IsSaveSupported`, `TrySaveSupport`, `SupportedFormats`,
+  `IsOperationSupported`).
+
+### Removed
+
+- `internal/native` CGo bridge, `bridge.c`, `bridge.h`, `native.go` and the
+  `pkg-config vips` build requirement.
+- WebP, AVIF, HEIF, JXL, JPEG 2000, PDF, SVG and ImageMagick codecs. These
+  formats are still recognized by `DetectFormat`/`ParseFormat` but return
+  `ErrUnsupportedLoad` or `ErrUnsupportedSave`.
+- ICC profile transforms (`InputICC`/`OutputICC` return
+  `ErrUnsupportedOperation`; `HasProfile` is false).
+
 ## [v0.2.0] - 2026-12-22
 
 ### Changed

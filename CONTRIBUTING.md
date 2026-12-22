@@ -1,32 +1,18 @@
 # Contributing
 
-Thanks for helping improve go-vips. The project is a Go wrapper around
-libvips with a strict layered architecture and no external Go module
-dependencies.
+Thanks for helping improve go-vips. The project is a pure-Go image processing
+library with a strict layered architecture and no external Go module
+dependencies. It does not use CGo or libvips.
 
 ## Quick path
 
-1. Use Go 1.22 or newer and install libvips 8.18+ development headers
-   (`pkg-config vips` must resolve).
+1. Use Go 1.22 or newer.
 2. Make a focused change with tests and docs in the same commit.
 3. Run `gofmt -l .`, `go vet ./...` and `go test ./... -count=1`.
-4. Run `go test -race ./...` before opening a pull request.
+4. Run `go test -race ./...` and `CGO_ENABLED=0 go test ./... -count=1` before
+   opening a pull request.
 5. Open a pull request describing the public behavior change and its
    verification commands.
-
-## Development setup
-
-On Debian/Ubuntu:
-
-```sh
-sudo apt-get install -y libvips-dev pkg-config
-```
-
-On macOS with Homebrew:
-
-```sh
-brew install vips pkg-config
-```
 
 ## Development commands
 
@@ -42,29 +28,29 @@ go run ./examples/basic /tmp/out.webp
 
 ## Design rules
 
-- **Dependencies:** standard library only; no external Go modules. libvips is
-  reached exclusively through CGo in `internal/native`.
-- **Layering:** `internal/core` is the pure Go domain model; `internal/native`
-  is the only package that imports `C` and owns every libvips call;
-  `internal/engine` orchestrates loading, pipelines, operations, encoders and
-  capability probes; `vips/` is a thin public facade of aliases, constructors
-  and options. Never leak C types or internal package types through the public
-  API; add aliases in `vips/types.go` instead. The repository root contains no
-  Go files; module metadata and docs stay there, code lives in `vips/` and
-  `internal/`.
+- **Dependencies:** standard library only; no external Go modules and no
+  CGo. Do not reintroduce libvips or native bridges.
+- **Layering:** `internal/core` is the pure Go domain model; `internal/raster`
+  owns pixel buffers and algorithms; `internal/codec` owns decoders, encoders,
+  EXIF and metadata; `internal/engine` orchestrates loading, pipelines,
+  operations and capability probes; `vips/` is a thin public facade of aliases,
+  constructors and options. Never leak internal package types through the
+  public API; add aliases in `vips/types.go` instead. The repository root
+  contains no Go files; module metadata and docs stay there, code lives in
+  `vips/` and `internal/`.
 - **Compatibility:** keep the existing exported surface working. New behavior
   is additive where practical; breaking changes require a changelog entry and
   maintainer approval.
 - **Errors:** return typed errors wrapping the sentinels in `vips/errors.go`
   (`core/errors.go`); keep `errors.Is`/`errors.As` compatibility. Nil
   receivers should not panic.
-- **Lifecycle:** every native image reference must be released exactly once;
-  use `Close`/`Unref` and keep finalizers only as a safety net. Public
-  operations must not mutate a source `Image` behind its back.
-- **Optional operations:** probe libvips operations with
-  `IsOperationSupported` and formats with `IsLoadSupported`/`IsSaveSupported`
-  before calling them; return `ErrUnsupportedOperation` or `ErrUnsupportedSave`
-  instead of crashing when the linked libvips build lacks a codec or pango.
+- **Lifecycle:** `Image` handles own their raster buffer; `Close` is
+  idempotent and finalizers are only a safety net. Public operations must not
+  mutate a source `Image` behind its back; return new handles or clone first.
+- **Optional operations:** probe operations with `IsOperationSupported` and
+  formats with `IsLoadSupported`/`IsSaveSupported` before calling them; return
+  `ErrUnsupportedOperation` or `ErrUnsupportedSave` for formats/codecs not
+  implemented by the pure-Go engine.
 - **Documentation:** every exported identifier needs a doc comment explaining
   behavior, units and error conditions. Update `README.md` and `CHANGELOG.md`
   with user-visible changes.
@@ -77,8 +63,8 @@ go run ./examples/basic /tmp/out.webp
 - Prefer table-driven tests for multiple cases and explicit pixel/dimension
   assertions for image operations.
 - Use `t.TempDir()` for file tests; never rely on the user's home directory.
-- Skip optional codec/operation tests with `t.Skip` when the linked libvips
-  build lacks the feature, rather than failing on a minimal build.
+- Use `t.Skip` for formats or operations the pure-Go engine does not
+  implement rather than asserting on unsupported paths.
 - Keep benchmarks deterministic and avoid external tools in unit tests.
 
 ## Commits and pull requests
@@ -90,10 +76,9 @@ when possible.
 
 ## Reporting bugs
 
-Include the Go version, OS/architecture, libvips version (`vips --version` or
-`vips.Version()`), a minimal reproduction, expected and actual behavior, and
-the exact error output. For codec issues, include `vips --vips-config` and the
-format probe results.
+Include the Go version, OS/architecture, a minimal reproduction, expected and
+actual behavior, the exact error output and the format probe results
+(`IsLoadSupported`/`IsSaveSupported`/`TrySaveSupport`).
 
 ## License
 

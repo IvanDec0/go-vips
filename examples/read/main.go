@@ -39,7 +39,7 @@ func main() {
 	fmt.Printf("colourspace: %s\n", meta.Colourspace)
 	fmt.Printf("pages:       %d\n", meta.Pages)
 	fmt.Printf("loader:      %s\n", meta.Loader)
-	fmt.Printf("libvips:     %s\n", vips.Version())
+	fmt.Printf("engine:      %s\n", vips.Version())
 	fmt.Printf("supports:    load=%v save=%v\n", vips.IsLoadSupported(meta.Format), vips.IsSaveSupported(meta.Format))
 }
 
