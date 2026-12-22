@@ -885,3 +885,42 @@ func TestOwnWebPDecodesExternalLossless(t *testing.T) {
 		t.Fatalf("external WebP pixel = %+v, want {30 30 100 115}", pixel)
 	}
 }
+
+func TestJPEGOrientationMetadataPreserveAndStrip(t *testing.T) {
+	base := encodeTestJPEG(t, 20, 10)
+	tagged := withTestEXIFOrientation(t, base, 1)
+	kept, err := Transform(tagged, Options{Type: FormatJPEG, StripMetadata: false, Quality: 80})
+	if err != nil {
+		t.Fatalf("preserve transform: %v", err)
+	}
+	meta, err := ReadMetadata(kept)
+	if err != nil {
+		t.Fatalf("read kept metadata: %v", err)
+	}
+	if meta.Orientation != 1 {
+		t.Fatalf("kept orientation = %d, want 1", meta.Orientation)
+	}
+	stripped, err := Transform(tagged, Options{Type: FormatJPEG, StripMetadata: true, Quality: 80})
+	if err != nil {
+		t.Fatalf("strip transform: %v", err)
+	}
+	meta, err = ReadMetadata(stripped)
+	if err != nil {
+		t.Fatalf("read stripped metadata: %v", err)
+	}
+	if meta.Orientation != 0 {
+		t.Fatalf("stripped orientation = %d, want 0", meta.Orientation)
+	}
+	rotated := withTestEXIFOrientation(t, base, 6)
+	oriented, err := Transform(rotated, Options{Type: FormatJPEG, StripMetadata: false, Quality: 80})
+	if err != nil {
+		t.Fatalf("auto-orient transform: %v", err)
+	}
+	meta, err = ReadMetadata(oriented)
+	if err != nil {
+		t.Fatalf("read oriented metadata: %v", err)
+	}
+	if meta.Orientation != 0 {
+		t.Fatalf("auto-oriented output orientation = %d, want 0", meta.Orientation)
+	}
+}

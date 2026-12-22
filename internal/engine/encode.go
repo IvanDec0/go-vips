@@ -25,7 +25,7 @@ func (i *Image) snapshotAll(op string) (*raster.Image, core.ImageMetadata, core.
 // Encode applies the full decode-transform-encode pipeline to an opened image
 // using opts and returns encoded bytes. The Image remains usable.
 func (i *Image) Encode(opts core.Options) ([]byte, error) {
-	img, meta, format, _, _, err := i.snapshotAll("encode")
+	img, meta, format, _, fields, err := i.snapshotAll("encode")
 	if err != nil {
 		return nil, err
 	}
@@ -33,7 +33,18 @@ func (i *Image) Encode(opts core.Options) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return encodeNative(transformed, format, resolved)
+	if orientationCleared(meta.Orientation, opts) {
+		delete(fields, "orientation")
+		delete(fields, "exif-ifd0-Orientation")
+	}
+	return encodeNative(transformed, format, resolved, fields)
+}
+
+func orientationCleared(orientation int, opts core.Options) bool {
+	if opts.Rotate != 0 || opts.RotateDegrees != 0 || opts.Flip || opts.Flop {
+		return true
+	}
+	return !opts.NoAutoRotate && orientation > 1 && orientation <= 8
 }
 
 // Process is an alias for Encode kept for callers migrating from bimg.
@@ -48,7 +59,7 @@ func (i *Image) Transform(opts core.Options) (*Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	transformed, resolved, err := transformPipeline(img, meta.Orientation, format, opts)
+	transformed, _, err := transformPipeline(img, meta.Orientation, format, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +73,7 @@ func (i *Image) Transform(opts core.Options) (*Image, error) {
 		meta.Space = "srgb"
 		meta.Colourspace = "srgb"
 	}
-	if !resolved.NoAutoRotate || opts.Rotate != 0 || opts.RotateDegrees != 0 || opts.Flip || opts.Flop {
+	if orientationCleared(meta.Orientation, opts) {
 		meta.Orientation = 0
 		delete(fields, "orientation")
 		delete(fields, "exif-ifd0-Orientation")
@@ -70,7 +81,7 @@ func (i *Image) Transform(opts core.Options) (*Image, error) {
 	return newImage(transformed, format, loader, meta, fields), nil
 }
 
-func encodeNative(img *raster.Image, format core.Format, o core.Options) ([]byte, error) {
+func encodeNative(img *raster.Image, format core.Format, o core.Options, fields map[string]codec.Field) ([]byte, error) {
 	o = applyDefaultOptions(o, format)
 	if o.Type == core.FormatUnknown {
 		return nil, core.NewError("encode", "output format is unknown", core.ErrUnsupportedSave)
@@ -88,7 +99,7 @@ func encodeNative(img *raster.Image, format core.Format, o core.Options) ([]byte
 			return nil, core.NewError("encode", "interpretation conversion is not supported", core.ErrUnsupportedOperation)
 		}
 	}
-	data, err := codec.Encode(img, o.Type, o)
+	data, err := codec.EncodeWithFields(img, o.Type, o, fields)
 	if err != nil {
 		return nil, err
 	}

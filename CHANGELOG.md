@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [v0.3.1] - 2026-12-22
+
+### Fixed
+
+- JPEG encoding now flattens transparent pixels onto black by default, matching
+  libvips' historical JPEG behavior; an explicit `Options.Background` still
+  controls flattening.
+- JPEG encoding writes the EXIF orientation tag back when `StripMetadata` is
+  false and the orientation is still valid. Auto-orientation and explicit
+  rotation/flip clear the stale tag.
+
+### Added
+
+- `internal/codec.EncodeWithFields` (internal) and a regression test covering
+  JPEG orientation preservation, stripping and auto-orient clearing.
+
 ## [v0.3.0] - 2026-12-22
 
 ### Changed

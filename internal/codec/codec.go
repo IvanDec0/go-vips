@@ -197,6 +197,12 @@ func Decode(data []byte, options ...core.LoadOption) (*Decoded, error) {
 
 // Encode encodes an image with the given format and options.
 func Encode(img *raster.Image, format core.Format, options core.Options) ([]byte, error) {
+	return EncodeWithFields(img, format, options, nil)
+}
+
+// EncodeWithFields encodes an image and optionally writes supported metadata
+// fields (currently JPEG EXIF orientation) when StripMetadata is false.
+func EncodeWithFields(img *raster.Image, format core.Format, options core.Options, fields map[string]Field) ([]byte, error) {
 	if img == nil {
 		return nil, core.NewError("encode", "", core.ErrClosed)
 	}
@@ -208,7 +214,7 @@ func Encode(img *raster.Image, format core.Format, options core.Options) ([]byte
 	}
 	switch format {
 	case core.FormatJPEG:
-		return encodeJPEG(img, options)
+		return encodeJPEG(img, options, fields)
 	case core.FormatPNG:
 		return encodePNG(img, options)
 	case core.FormatGIF:
@@ -279,7 +285,7 @@ func flattenForOpaque(img *raster.Image) image.Image {
 		return nil
 	}
 	if img.HasAlpha() {
-		return img.Flatten(color.NRGBA{R: 255, G: 255, B: 255, A: 255}).ToGoImage()
+		return img.Flatten(color.NRGBA{A: 255}).ToGoImage()
 	}
 	return img.ToGoImage()
 }
