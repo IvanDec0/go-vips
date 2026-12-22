@@ -23,7 +23,7 @@ go test ./... -count=1
 go test -race ./...
 go test ./... -bench . -run '^$'
 go test -fuzz=FuzzDetectFormat -fuzztime=10s ./vips
-go run ./examples/basic /tmp/out.webp
+go run ./examples/basic /tmp/out.png
 ```
 
 ## Design rules

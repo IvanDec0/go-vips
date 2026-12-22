@@ -28,6 +28,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - Pure-Go codecs with load and save support for JPEG, PNG, GIF, BMP,
   PPM/PGM/PBM/PNM/PAM, QOI and baseline TIFF.
+- Own pure-Go WebP lossless (VP8L) decoder and encoder with alpha support
+  (lossy VP8 decoding returns `ErrUnsupportedLoad`; the writer always emits
+  lossless VP8L).
+- Own pure-Go SVG rasterizer (load-only) supporting shapes, paths, gradients,
+  transforms, groups, inline style attributes and `use`, plus `scale`/`dpi`
+  loader options. Text, filters, scripts and animation are not rendered.
 - Pure-Go EXIF parsing for JPEG APP1, PNG `eXIf` chunks and TIFF orientation.
 - Pure-Go raster operations: separable resampling (nearest, bilinear, bicubic,
   Lanczos2/3, nohalo/LBB fallback), shrink/reduce/zoom, extract, embed with
@@ -48,9 +54,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - `internal/native` CGo bridge, `bridge.c`, `bridge.h`, `native.go` and the
   `pkg-config vips` build requirement.
-- WebP, AVIF, HEIF, JXL, JPEG 2000, PDF, SVG and ImageMagick codecs. These
-  formats are still recognized by `DetectFormat`/`ParseFormat` but return
-  `ErrUnsupportedLoad` or `ErrUnsupportedSave`.
+- Lossy VP8 WebP, AVIF, HEIF, JXL, JPEG 2000, PDF and ImageMagick codecs.
+  These formats are still recognized by `DetectFormat`/`ParseFormat` but
+  return `ErrUnsupportedLoad` or `ErrUnsupportedSave`.
 - ICC profile transforms (`InputICC`/`OutputICC` return
   `ErrUnsupportedOperation`; `HasProfile` is false).
 

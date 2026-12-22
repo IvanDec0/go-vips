@@ -11,8 +11,8 @@ installation, no C compiler and no external Go module dependencies.
 It exposes a typed, layered API for loading images from buffers, files,
 readers and Go `image.Image` values; reading EXIF and metadata; running
 resize, orientation, crop, effect, colour, compositing, text and join
-pipelines; and encoding JPEG, PNG, GIF, BMP, PPM/PGM/PBM/PAM, QOI and
-baseline TIFF images.
+pipelines; and encoding JPEG, PNG, WebP, GIF, BMP, PPM/PGM/PBM/PAM, QOI and
+baseline TIFF images. SVG documents are rendered to raster images on load.
 
 ## Install
 
@@ -74,12 +74,12 @@ small, err := img.Encode(vips.Options{Width: 480, Type: vips.FormatJPEG})
 
 | Area | Highlights |
 | --- | --- |
-| **Loading** | Buffers (`OpenBuffer`), files (`OpenFile`), readers (`OpenReader`), Go images (`OpenGoImage`), and one-shot `Transform`, `TransformFile`, `TransformReader`, `Convert`, `ConvertFile`, `AutoOrient`, `Extract`, `Thumbnail`, `ThumbnailFile`, `ThumbnailReader`, `Resize`. Per-call `LoadOption`s: `WithAccess`, `WithFailOn`, `WithShrinkOnLoad`, `WithPage`, `WithLoaderOptions`. |
+| **Loading** | Buffers (`OpenBuffer`), files (`OpenFile`), readers (`OpenReader`), Go images (`OpenGoImage`), SVG (`FormatSVG`), and one-shot `Transform`, `TransformFile`, `TransformReader`, `Convert`, `ConvertFile`, `AutoOrient`, `Extract`, `Thumbnail`, `ThumbnailFile`, `ThumbnailReader`, `Resize`. Per-call `LoadOption`s: `WithAccess`, `WithFailOn`, `WithShrinkOnLoad`, `WithPage`, `WithLoaderOptions` (`shrink`, `page`, `scale`, `dpi`). |
 | **Metadata** | `ReadMetadata`, `ReadMetadataFile`, `ReadMetadataReader`, `ReadSize`, `ReadSizeFile`, `ReadSizeReader`, `Image.Metadata`, EXIF parsing for JPEG/PNG/TIFF, `Image.Pages`, `Image.PageHeight`, `Image.Bands`, `Image.DensityX/Y`, `Image.HasAlpha`, `Image.HasProfile`, `Image.Orientation`, `Image.Interpretation`, `Image.ColourspaceSupported`, `Image.Loader`, `Image.Format`. Arbitrary fields: `Image.Fields`, `HasField`, `StringField`, `IntField`, `DoubleField`, `SetStringField`, `SetIntField`, `SetDoubleField`, `RemoveField`. |
 | **Geometry** | Width/height (single axis or forced box), aspect-aware contain/cover, crop with gravity (`Center`/`North`/`East`/`South`/`West`/`Smart`), embed with extend modes and background colour, manual and automatic EXIF orientation (mirrored orientations 2–8), flips/flops, trim, zoom, arbitrary rotation, smart crop, extract area, thumbnail pipelines. Handle helpers: `Image.Resize`, `Image.Rotate`, `Image.RotateDegrees`, `Image.Flip`, `Image.SmartCrop`, `Image.ExtractArea`, `Image.Thumbnail`, `Image.AutoOrient`, `Image.Transform`. |
 | **Effects & colour** | Gaussian blur, unsharp-mask sharpen, gamma, brightness, contrast, invert, histogram normalization, histogram equalisation, median filter, LCh modulation (`Brightness`/`Saturation`/`Hue`), grayscale/sRGB interpretation conversion and alpha flattening. |
 | **Compositing & text** | `Image.Composite` and `Image.CompositeGravity` with all Porter-Duff and blend modes, opacity and automatic alpha handling; `TextImage` and `Image.DrawText` with a built-in 5x7 uppercase bitmap font, scaling, wrapping, alignment and colour; `Image.Join`/`JoinOptions` with direction, shim, alignment, expansion, background and band normalization. |
-| **Encoding** | JPEG, PNG, GIF, BMP, PPM/PGM/PBM/PAM, QOI and baseline TIFF. Encode to bytes (`Encode`/`Process`), `io.Writer` (`EncodeTo`) or file (`SaveFile`). |
+| **Encoding** | JPEG, PNG, WebP (lossless VP8L), GIF, BMP, PPM/PGM/PBM/PAM, QOI and baseline TIFF. SVG is load-only and rendered by the built-in pure-Go SVG rasterizer. Encode to bytes (`Encode`/`Process`), `io.Writer` (`EncodeTo`) or file (`SaveFile`). |
 | **Go interop** | `OpenGoImage`, `EncodeGoImage`, `Decode` and `Image.ToGoImage`. |
 | **Pipeline builder** | Fluent `Pipeline` with delayed errors: `NewPipeline`, `NewPipelineFromFile`, `NewPipelineFromReader`, `NewPipelineFromGoImage`, `NewPipelineFromImage`; chain `Resize`, `Crop`, `SmartCrop`, `Rotate`, `RotateDegrees`, `Flip`, `Blur`, `Sharpen`, `Modulate`, `Equalize`, `Median`, `Composite`, `CompositeGravity`, `Join`, `DrawText`, `Transform`; finish with `Encode`, `EncodeTo`, `SaveFile`, `ToGoImage`, `Clone` and `Close`. |
 | **Options** | `Options` is a value type with fluent `With*` helpers (`WithWidth`, `WithSize`, `WithCrop`, `WithGravity`, `WithBackground`, `WithRotate`, `WithModulate`, `WithEqualize`, `WithMedian`, `WithType`, `WithQuality`, `WithCompression`, `WithSpeed`, `WithLossless`, and more) in addition to struct literals. |
@@ -345,11 +345,12 @@ options they support.
 | PPM/PGM/PBM/PNM/PAM | `P1`–`P7` | ✅ | ✅ | ASCII/binary P1–P7 decode; P5/P6/P7 encode. |
 | QOI | `qoif` | ✅ | ✅ | Lossless RGB/RGBA. |
 | TIFF | `II*\0` / `MM\0*` | ✅ | ✅ | Baseline 8-bit uncompressed/PackBits strips; uncompressed encode. |
-| WebP | `RIFF....WEBP` | ❌ | ❌ | Detected only; returns `ErrUnsupportedLoad`/`ErrUnsupportedSave`. |
+| WebP | `RIFF....WEBP` | ✅ | ✅ | Lossless VP8L load/save with alpha; lossy VP8 returns `ErrUnsupportedLoad`. |
+| SVG | textual `<svg>` | ✅ | ❌ | Built-in pure-Go rasterizer: shapes, paths, gradients, transforms, groups and `use`; load-only. |
 | AVIF/HEIF | ISO `ftyp` brands | ❌ | ❌ | Detected only. |
 | JXL | codestream / container | ❌ | ❌ | Detected only. |
 | JPEG 2000 | JP2 signature | ❌ | ❌ | Detected only. |
-| PDF/SVG/Magick | magic/text | ❌ | ❌ | Detected only. |
+| PDF/Magick | magic/text | ❌ | ❌ | Detected only. |
 
 `FormatCapabilities` reports the load/save support of the pure-Go codecs;
 `SupportedFormats` returns the loadable set. A format detected but not
@@ -411,9 +412,17 @@ Design patterns used deliberately:
 
 - Pure Go, no CGo, no external modules. Cross-compilation needs no native
   toolchain.
-- Codecs are limited to JPEG, PNG, GIF, BMP, PPM/PGM/PBM/PAM, QOI and baseline
-  TIFF. WebP, AVIF, HEIF, JXL, JPEG 2000, PDF, SVG and ImageMagick formats are
-  detected but unsupported.
+- Codecs cover JPEG, PNG, WebP lossless (VP8L), GIF, BMP, PPM/PGM/PBM/PAM,
+  QOI, baseline TIFF and SVG (load-only). Lossy VP8 WebP, AVIF, HEIF, JXL,
+  JPEG 2000, PDF and ImageMagick formats are detected but unsupported.
+- The WebP writer emits VP8L lossless images; `Options.Lossless`, `Quality` and
+  `Speed` do not change the bitstream yet. The WebP decoder supports VP8L and
+  rejects lossy VP8 with `ErrUnsupportedLoad`.
+- SVG rendering supports shapes (`rect`, `circle`, `ellipse`, `line`,
+  `polyline`, `polygon`, `path`), groups, transforms, linear/radial
+  gradients, inline style attributes and `use`. Text, filters, scripts,
+  animation and external images are not rendered. `WithLoaderOptions("scale=2")`
+  and `dpi=...` scale the viewport.
 - ICC profile transforms are not implemented; `HasProfile` reports false,
   `InputICC`/`OutputICC` return `ErrUnsupportedOperation` and `NoProfile` is a
   no-op.
