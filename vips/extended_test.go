@@ -2,6 +2,7 @@ package vips
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"image"
 	"image/color"
@@ -745,4 +746,142 @@ func TestCompositeBlendModesAndGrayscaleJoin(t *testing.T) {
 		t.Fatalf("grayscale join size = %+v", joined.Size())
 	}
 	joined.Close()
+}
+
+func TestOwnWebPEncodeDecode(t *testing.T) {
+	if !IsSaveSupported(FormatWebP) || !TrySaveSupport(FormatWebP) {
+		t.Fatal("WebP support must be available")
+	}
+	source := image.NewNRGBA(image.Rect(0, 0, 12, 8))
+	for y := 0; y < 8; y++ {
+		for x := 0; x < 12; x++ {
+			source.SetNRGBA(x, y, color.NRGBA{R: uint8(20 + x*15), G: uint8(30 + y*20), B: 120, A: uint8(80 + x*10)})
+		}
+	}
+	var buffer bytes.Buffer
+	if err := png.Encode(&buffer, source); err != nil {
+		t.Fatalf("encode source: %v", err)
+	}
+	webpData, err := Transform(buffer.Bytes(), Options{Type: FormatWebP, Lossless: true, Quality: 80})
+	if err != nil {
+		t.Fatalf("encode WebP: %v", err)
+	}
+	if DetectFormat(webpData) != FormatWebP {
+		t.Fatalf("WebP format = %s", DetectFormat(webpData))
+	}
+	img, err := OpenBuffer(webpData)
+	if err != nil {
+		t.Fatalf("decode WebP: %v", err)
+	}
+	defer img.Close()
+	meta, err := img.Metadata()
+	if err != nil {
+		t.Fatalf("WebP metadata: %v", err)
+	}
+	if meta.Format != FormatWebP || meta.Size != (Size{Width: 12, Height: 8}) || !meta.Alpha || meta.Loader != "webpload" {
+		t.Fatalf("WebP metadata = %+v", meta)
+	}
+	decoded, err := img.ToGoImage()
+	if err != nil {
+		t.Fatalf("WebP ToGoImage: %v", err)
+	}
+	got := color.NRGBAModel.Convert(decoded.At(4, 3)).(color.NRGBA)
+	want := source.NRGBAAt(4, 3)
+	if got != want {
+		t.Fatalf("WebP pixel = %+v, want %+v", got, want)
+	}
+	// Non-lossless options still produce a valid lossless VP8L file in this
+	// pure-Go implementation.
+	other, err := Transform(buffer.Bytes(), Options{Type: FormatWebP, Quality: 70, Speed: 2})
+	if err != nil {
+		t.Fatalf("encode WebP with default options: %v", err)
+	}
+	if DetectFormat(other) != FormatWebP {
+		t.Fatalf("default WebP format = %s", DetectFormat(other))
+	}
+	if size, err := ReadSize(other); err != nil || size != (Size{Width: 12, Height: 8}) {
+		t.Fatalf("default WebP size = %+v err=%v", size, err)
+	}
+}
+
+func TestOwnSVGDecodeRendering(t *testing.T) {
+	if !IsLoadSupported(FormatSVG) {
+		t.Fatal("SVG loading must be available")
+	}
+	if IsSaveSupported(FormatSVG) {
+		t.Fatal("SVG saving must remain unsupported")
+	}
+	svg := `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10">
+  <defs>
+    <linearGradient id="grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff0000"/>
+      <stop offset="1" stop-color="#00ff00"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="10" height="10" fill="url(#grad)"/>
+  <circle cx="15" cy="5" r="4" fill="#0000ff"/>
+  <path d="M1 9 L5 9 L3 6 Z" fill="#ffffff"/>
+</svg>`
+	img, err := OpenBuffer([]byte(svg))
+	if err != nil {
+		t.Fatalf("open SVG: %v", err)
+	}
+	defer img.Close()
+	if img.Format() != FormatSVG || img.Size() != (Size{Width: 20, Height: 10}) {
+		t.Fatalf("SVG format=%s size=%+v", img.Format(), img.Size())
+	}
+	decoded, err := img.ToGoImage()
+	if err != nil {
+		t.Fatalf("SVG ToGoImage: %v", err)
+	}
+	red := color.NRGBAModel.Convert(decoded.At(1, 5)).(color.NRGBA)
+	if red.R < 150 || red.G > 100 || red.B > 80 {
+		t.Fatalf("SVG gradient start pixel = %+v, want red-ish", red)
+	}
+	blue := color.NRGBAModel.Convert(decoded.At(15, 5)).(color.NRGBA)
+	if blue.B < 200 || blue.R > 50 || blue.G > 50 {
+		t.Fatalf("SVG circle pixel = %+v, want blue", blue)
+	}
+	white := color.NRGBAModel.Convert(decoded.At(3, 8)).(color.NRGBA)
+	if white.R < 200 || white.G < 200 || white.B < 200 {
+		t.Fatalf("SVG path pixel = %+v, want white", white)
+	}
+	scaled, err := OpenBuffer([]byte(svg), WithLoaderOptions("scale=2"))
+	if err != nil {
+		t.Fatalf("open scaled SVG: %v", err)
+	}
+	if scaled.Size() != (Size{Width: 40, Height: 20}) {
+		scaled.Close()
+		t.Fatalf("scaled SVG size = %+v", scaled.Size())
+	}
+	scaled.Close()
+	meta, err := ReadMetadata([]byte(svg))
+	if err != nil || meta.Format != FormatSVG || meta.Size != (Size{Width: 20, Height: 10}) || meta.Loader != "svgload" {
+		t.Fatalf("SVG metadata = %+v err=%v", meta, err)
+	}
+}
+
+func TestOwnWebPDecodesExternalLossless(t *testing.T) {
+	const fixture = "UklGRggBAABXRUJQVlA4WAoAAAAYAAAABwAABwAAVlA4TCgAAAAvB8ABELkyRPQ/dhHR/wBhtlFJzh90ryMYjyETCKQ4gymfAK56gP4DRVhJRroAAABFeGlmAABJSSoACAAAAAYAEgEDAAEAAAABAAAAGgEFAAEAAABWAAAAGwEFAAEAAABeAAAAKAEDAAEAAAACAAAAEwIDAAEAAAABAAAAaYcEAAEAAABmAAAAAAAAAC8ZAQDoAwAALxkBAOgDAAAGAACQBwAEAAAAMDIxMAGRBwAEAAAAAQIDAACgBwAEAAAAMDEwMAGgAwABAAAA//8AAAKgBAABAAAACAAAAAOgBAABAAAACAAAAAAAAAA="
+	data, err := base64.StdEncoding.DecodeString(fixture)
+	if err != nil {
+		t.Fatalf("decode fixture base64: %v", err)
+	}
+	img, err := OpenBuffer(data)
+	if err != nil {
+		t.Fatalf("open external lossless WebP: %v", err)
+	}
+	defer img.Close()
+	if img.Format() != FormatWebP || img.Size() != (Size{Width: 8, Height: 8}) {
+		t.Fatalf("external WebP format=%s size=%+v", img.Format(), img.Size())
+	}
+	decoded, err := img.ToGoImage()
+	if err != nil {
+		t.Fatalf("external WebP ToGoImage: %v", err)
+	}
+	pixel := color.NRGBAModel.Convert(decoded.At(1, 1)).(color.NRGBA)
+	if pixel.R != 30 || pixel.G != 30 || pixel.B != 100 || pixel.A != 115 {
+		t.Fatalf("external WebP pixel = %+v, want {30 30 100 115}", pixel)
+	}
 }

@@ -4,9 +4,10 @@
 // dependencies. It loads images from buffers, files, readers and Go
 // image.Image values; reads EXIF and metadata fields; runs resize,
 // orientation, crop, effect, colour, compositing, text and join pipelines;
-// and encodes JPEG, PNG, GIF, BMP, PPM/PGM/PBM/PAM, QOI and baseline TIFF.
-// Formats that are detected but not implemented (WebP, AVIF, HEIF, JXL,
-// JPEG 2000, PDF, SVG, ImageMagick) return ErrUnsupportedLoad or
+// and encodes JPEG, PNG, WebP (lossless VP8L), GIF, BMP, PPM/PGM/PBM/PAM, QOI
+// and baseline TIFF. SVG documents are rendered to raster images on load.
+// Formats that are detected but not implemented (lossy VP8 WebP, AVIF, HEIF,
+// JXL, JPEG 2000, PDF, ImageMagick) return ErrUnsupportedLoad or
 // ErrUnsupportedSave instead of crashing.
 //
 // The package is layered as core (domain model) <- raster (pure-Go pixel

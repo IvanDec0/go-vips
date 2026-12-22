@@ -47,6 +47,8 @@ var supportedLoad = map[core.Format]string{
 	core.FormatPPM:  "ppmload",
 	core.FormatQOI:  "qoiload",
 	core.FormatTIFF: "tiffload",
+	core.FormatWebP: "webpload",
+	core.FormatSVG:  "svgload",
 }
 
 var supportedSave = map[core.Format]string{
@@ -57,6 +59,7 @@ var supportedSave = map[core.Format]string{
 	core.FormatPPM:  "ppmsave",
 	core.FormatQOI:  "qoisave",
 	core.FormatTIFF: "tiffsave",
+	core.FormatWebP: "webpsave",
 }
 
 // IsLoadSupported reports whether the pure-Go codec can decode format.
@@ -89,6 +92,7 @@ type LoadOptions struct {
 	Shrink       int
 	Page         int
 	OptionString string
+	Scale        float64
 }
 
 // ResolveLoadOptions applies functional options.
@@ -99,7 +103,7 @@ func ResolveLoadOptions(options []core.LoadOption) LoadOptions {
 			option(&cfg)
 		}
 	}
-	resolved := LoadOptions{Access: cfg.Access, FailOn: cfg.FailOn, Shrink: cfg.Shrink, Page: cfg.Page, OptionString: cfg.OptionString}
+	resolved := LoadOptions{Access: cfg.Access, FailOn: cfg.FailOn, Shrink: cfg.Shrink, Page: cfg.Page, OptionString: cfg.OptionString, Scale: 1}
 	for _, part := range strings.Split(cfg.OptionString, ",") {
 		part = strings.TrimSpace(part)
 		key, value, ok := strings.Cut(part, "=")
@@ -116,6 +120,16 @@ func ResolveLoadOptions(options []core.LoadOption) LoadOptions {
 			var parsed int
 			if _, err := fmt.Sscanf(strings.TrimSpace(value), "%d", &parsed); err == nil && parsed >= 0 {
 				resolved.Page = parsed + 1
+			}
+		case "scale":
+			var parsed float64
+			if _, err := fmt.Sscanf(strings.TrimSpace(value), "%g", &parsed); err == nil && parsed > 0 {
+				resolved.Scale = parsed
+			}
+		case "dpi":
+			var parsed float64
+			if _, err := fmt.Sscanf(strings.TrimSpace(value), "%g", &parsed); err == nil && parsed > 0 {
+				resolved.Scale *= parsed / 72
 			}
 		}
 	}
@@ -152,6 +166,10 @@ func Decode(data []byte, options ...core.LoadOption) (*Decoded, error) {
 		decoded, err = decodeQOI(data, cfg)
 	case core.FormatTIFF:
 		decoded, err = decodeTIFF(data, cfg)
+	case core.FormatWebP:
+		decoded, err = decodeWebP(data, cfg)
+	case core.FormatSVG:
+		decoded, err = decodeSVG(data, cfg)
 	}
 	if err != nil {
 		return nil, err
@@ -203,6 +221,8 @@ func Encode(img *raster.Image, format core.Format, options core.Options) ([]byte
 		return encodeQOI(img, options)
 	case core.FormatTIFF:
 		return encodeTIFF(img, options)
+	case core.FormatWebP:
+		return encodeWebP(img, options)
 	default:
 		return nil, core.NewError("encode", "format "+format.String()+" cannot be saved", core.ErrUnsupportedSave)
 	}
