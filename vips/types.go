@@ -24,6 +24,8 @@ const (
 	FormatQOI     Format = core.FormatQOI
 	FormatBMP     Format = core.FormatBMP
 	FormatMagick  Format = core.FormatMagick
+	FormatPPM     Format = core.FormatPPM
+	FormatJP2     Format = core.FormatJP2
 )
 
 // Angle is a rotation angle in degrees. Multiples of 45 use libvips rotation.
@@ -89,6 +91,11 @@ const (
 	InterpretationScRGB       Interpretation = core.InterpretationScRGB
 	InterpretationLAB         Interpretation = core.InterpretationLAB
 	InterpretationXYZ         Interpretation = core.InterpretationXYZ
+	InterpretationHistogram   Interpretation = core.InterpretationHistogram
+	InterpretationLCH         Interpretation = core.InterpretationLCH
+	InterpretationHSV         Interpretation = core.InterpretationHSV
+	InterpretationOKLAB       Interpretation = core.InterpretationOKLAB
+	InterpretationOKLCH       Interpretation = core.InterpretationOKLCH
 )
 
 // Extend controls how pixels outside the original bounds are generated.
@@ -138,8 +145,140 @@ type GaussianBlur = core.GaussianBlur
 // Sharpen controls libvips sharpen.
 type Sharpen = core.Sharpen
 
-// Options controls decoding-independent transformations and encoding. Fields\n// are grouped by concern; zero values select the documented defaults.
-type Options = core.Options
+// Align selects horizontal text alignment.
+type Align = core.Align
+
+const (
+	AlignLow    Align = core.AlignLow
+	AlignCentre Align = core.AlignCentre
+	AlignHigh   Align = core.AlignHigh
+)
+
+// TextWrap controls how text lines wrap when a width is set.
+type TextWrap = core.TextWrap
+
+const (
+	TextWrapWord     TextWrap = core.TextWrapWord
+	TextWrapChar     TextWrap = core.TextWrapChar
+	TextWrapWordChar TextWrap = core.TextWrapWordChar
+	TextWrapNone     TextWrap = core.TextWrapNone
+)
+
+// BlendMode selects a Porter-Duff/compositing blend mode.
+type BlendMode = core.BlendMode
+
+const (
+	BlendOver        BlendMode = core.BlendOver
+	BlendClear       BlendMode = core.BlendClear
+	BlendSource      BlendMode = core.BlendSource
+	BlendIn          BlendMode = core.BlendIn
+	BlendOut         BlendMode = core.BlendOut
+	BlendAtop        BlendMode = core.BlendAtop
+	BlendDest        BlendMode = core.BlendDest
+	BlendDestOver    BlendMode = core.BlendDestOver
+	BlendDestIn      BlendMode = core.BlendDestIn
+	BlendDestOut     BlendMode = core.BlendDestOut
+	BlendDestAtop    BlendMode = core.BlendDestAtop
+	BlendXor         BlendMode = core.BlendXor
+	BlendAdd         BlendMode = core.BlendAdd
+	BlendSaturate    BlendMode = core.BlendSaturate
+	BlendMultiply    BlendMode = core.BlendMultiply
+	BlendScreen      BlendMode = core.BlendScreen
+	BlendOverlay     BlendMode = core.BlendOverlay
+	BlendDarken      BlendMode = core.BlendDarken
+	BlendLighten     BlendMode = core.BlendLighten
+	BlendColourDodge BlendMode = core.BlendColourDodge
+	BlendColourBurn  BlendMode = core.BlendColourBurn
+	BlendHardLight   BlendMode = core.BlendHardLight
+	BlendSoftLight   BlendMode = core.BlendSoftLight
+	BlendDifference  BlendMode = core.BlendDifference
+	BlendExclusion   BlendMode = core.BlendExclusion
+	BlendHue         BlendMode = core.BlendHue
+	BlendSaturation  BlendMode = core.BlendSaturation
+	BlendColour      BlendMode = core.BlendColour
+	BlendLuminosity  BlendMode = core.BlendLuminosity
+)
+
+// CompositeOptions controls how an overlay image is composited over a base.
+// Opacity is the overlay alpha multiplier; zero selects 1.0 (opaque).
+type CompositeOptions = core.CompositeOptions
+
+// TextOptions controls text image generation. Font is a Pango font
+// description such as "sans 24"; an empty Font uses "sans 16". DPI zero uses
+// 72. Color defaults to black when zero.
+type TextOptions = core.TextOptions
+
+// JoinOptions controls joining two images side by side or stacked.
+type JoinOptions = core.JoinOptions
+
+// Modulate adjusts brightness, saturation and hue in the LCh colour space.
+type Modulate = core.Modulate
+
+// Options controls decoding-independent transformations and encoding. Fields
+// are grouped by concern; zero values select the documented defaults (quality
+// 75, compression 6, sRGB output, input format retained). Use the With*
+// methods for fluent construction or build the struct directly.
+type Options struct {
+	// Target geometry.
+	Width      int
+	Height     int
+	AreaWidth  int
+	AreaHeight int
+	Top        int
+	Left       int
+	Zoom       int
+
+	// Geometry strategy.
+	Crop          bool
+	SmartCrop     bool // Deprecated: use Gravity: GravitySmart.
+	Enlarge       bool
+	Embed         bool
+	Flip          bool
+	Flop          bool
+	Force         bool
+	Trim          bool
+	Rotate        Angle
+	RotateDegrees float64
+	Extend        Extend
+	Background    *Color
+	Gravity       Gravity
+	Interpolator  Interpolator
+
+	// Orientation and colour pipeline.
+	NoAutoRotate   bool
+	NoProfile      bool
+	StripMetadata  bool
+	Interpretation Interpretation
+	InputICC       string
+	OutputICC      string
+
+	// Effects.
+	GaussianBlur GaussianBlur
+	Sharpen      Sharpen
+	Threshold    float64
+	Gamma        float64
+	Brightness   float64
+	Contrast     float64
+	Invert       bool
+	Normalize    bool
+	Equalize     bool
+	Median       int
+	Modulate     *Modulate
+
+	// Encoding.
+	Type        Format
+	Quality     int
+	Compression int
+	// Speed selects encoder speed/effort where the format supports it:
+	// higher is faster. PNG maps effort = clamp(10-Speed, 1, 10) and AVIF
+	// maps effort = clamp(9-Speed, 0, 9) to preserve the legacy 0-8 range.
+	// WebP and JXL use their own effort defaults when Speed is 0 and map
+	// positive values as documented in the package README.
+	Speed     int
+	Interlace bool
+	Lossless  bool
+	Palette   bool
+}
 
 // Size is a pixel dimension pair.
 type Size = core.Size
