@@ -5,134 +5,85 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"sync"
 
+	"github.com/IvanDec0/go-vips/internal/codec"
 	"github.com/IvanDec0/go-vips/internal/core"
-	"github.com/IvanDec0/go-vips/internal/native"
+	"github.com/IvanDec0/go-vips/internal/raster"
 )
 
-type formatSupportState struct {
-	load bool
-	save bool
-}
-
-var supportCache sync.Map // map[core.Format]formatSupportState
-
-var loaderOperationNames = map[core.Format]string{
-	core.FormatJPEG:   "jpegload",
-	core.FormatPNG:    "pngload",
-	core.FormatWebP:   "webpload",
-	core.FormatTIFF:   "tiffload",
-	core.FormatGIF:    "gifload",
-	core.FormatPDF:    "pdfload",
-	core.FormatSVG:    "svgload",
-	core.FormatHEIF:   "heifload",
-	core.FormatAVIF:   "heifload",
-	core.FormatJXL:    "jxlload",
-	core.FormatQOI:    "qoiload",
-	core.FormatBMP:    "magickload",
-	core.FormatMagick: "magickload",
-	core.FormatPPM:    "ppmload",
-	core.FormatJP2:    "jp2kload",
-}
-
-var saverOperationNames = map[core.Format]string{
-	core.FormatJPEG:   "jpegsave",
-	core.FormatPNG:    "pngsave",
-	core.FormatWebP:   "webpsave",
-	core.FormatTIFF:   "tiffsave",
-	core.FormatGIF:    "gifsave",
-	core.FormatHEIF:   "heifsave",
-	core.FormatAVIF:   "heifsave",
-	core.FormatJXL:    "jxlsave",
-	core.FormatQOI:    "qoisave",
-	core.FormatMagick: "magicksave",
-	core.FormatPPM:    "ppmsave",
-	core.FormatJP2:    "jp2ksave",
-}
-
-func probeOperation(nickname string) bool {
-	if nickname == "" {
-		return false
-	}
-	return native.TypeFind("VipsOperation", nickname)
-}
-
-// IsOperationSupported reports whether the linked libvips build exposes the
-// operation with the given nickname (for example "text" or "composite2").
-func IsOperationSupported(nickname string) bool {
-	if err := ensureInit(); err != nil {
-		return false
-	}
-	return probeOperation(nickname)
-}
-
-// FormatCapabilities reports whether the linked libvips build can load and
-// save the format. Results are cached for the process lifetime.
+// FormatCapabilities reports whether the pure-Go codecs can load and save the
+// format.
 func FormatCapabilities(f core.Format) (load bool, save bool) {
-	if err := ensureInit(); err != nil {
-		return false, false
-	}
-	if cached, ok := supportCache.Load(f); ok {
-		state := cached.(formatSupportState)
-		return state.load, state.save
-	}
-	state := formatSupportState{
-		load: probeOperation(loaderOperationNames[f]),
-		save: probeOperation(saverOperationNames[f]),
-	}
-	supportCache.Store(f, state)
-	return state.load, state.save
+	return codec.IsLoadSupported(f), codec.IsSaveSupported(f)
 }
 
-// IsLoadSupported reports whether the format has a loader operation.
-func IsLoadSupported(f core.Format) bool {
-	load, _ := FormatCapabilities(f)
-	return load
+// IsLoadSupported reports whether the pure-Go codec can decode the format.
+func IsLoadSupported(f core.Format) bool { return codec.IsLoadSupported(f) }
+
+// IsSaveSupported reports whether the pure-Go codec can encode the format.
+func IsSaveSupported(f core.Format) bool { return codec.IsSaveSupported(f) }
+
+// SupportedFormats returns formats loadable by the pure-Go engine.
+func SupportedFormats() []core.Format { return codec.SupportedFormats() }
+
+var supportedOperations = map[string]bool{
+	"autorot":      true,
+	"resize":       true,
+	"thumbnail":    true,
+	"smartcrop":    true,
+	"rot":          true,
+	"rotate":       true,
+	"flip":         true,
+	"extract_area": true,
+	"embed":        true,
+	"find_trim":    true,
+	"flatten":      true,
+	"gaussblur":    true,
+	"sharpen":      true,
+	"gamma":        true,
+	"linear":       true,
+	"invert":       true,
+	"hist_norm":    true,
+	"hist_equal":   true,
+	"rank":         true,
+	"composite2":   true,
+	"join":         true,
+	"text":         true,
+	"colourspace":  true,
 }
 
-// IsSaveSupported reports whether the format has a saver operation. Format
-// constraints (for example an AVIF encoder inside libheif) may still fail at
-// encode time; use TrySaveSupport for a real encode probe if needed.
-func IsSaveSupported(f core.Format) bool {
-	_, save := FormatCapabilities(f)
-	return save
+// IsOperationSupported reports whether the pure-Go engine implements the named
+// operation.
+func IsOperationSupported(nickname string) bool {
+	return supportedOperations[nickname]
 }
 
-// SupportedFormats returns formats loadable by this build.
-func SupportedFormats() []core.Format {
-	out := make([]core.Format, 0, len(loaderOperationNames))
-	for _, f := range core.AllFormats() {
-		if IsLoadSupported(f) {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-func tinyPNGBytes() []byte {
-	img := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+func tinyPNGImage() *raster.Image {
+	canvas := image.NewNRGBA(image.Rect(0, 0, 2, 2))
 	for y := 0; y < 2; y++ {
 		for x := 0; x < 2; x++ {
-			img.SetNRGBA(x, y, color.NRGBA{R: 40, G: 120, B: 200, A: 255})
+			canvas.SetNRGBA(x, y, color.NRGBA{R: 40, G: 120, B: 200, A: 255})
 		}
 	}
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
+	var buffer bytes.Buffer
+	_ = png.Encode(&buffer, canvas)
+	decoded, err := codec.Decode(buffer.Bytes())
+	if err != nil || decoded == nil {
+		return nil
+	}
+	return decoded.Image
 }
 
-// TrySaveSupport performs a tiny real encode to confirm the format works end to
-// end (useful for AVIF encoders that may be missing inside libheif).
+// TrySaveSupport performs a tiny real encode to confirm the format works end
+// to end.
 func TrySaveSupport(f core.Format) bool {
 	if !IsSaveSupported(f) {
 		return false
 	}
-	img, err := OpenBuffer(tinyPNGBytes(), core.WithFailOn(core.FailOnError))
-	if err != nil {
+	img := tinyPNGImage()
+	if img == nil {
 		return false
 	}
-	defer img.Close()
-	data, err := img.Encode(core.Options{Type: f, Quality: 50, Speed: 8, StripMetadata: true})
+	data, err := codec.Encode(img, f, core.Options{Type: f, Quality: 50, Speed: 8, StripMetadata: true})
 	return err == nil && len(data) > 0
 }

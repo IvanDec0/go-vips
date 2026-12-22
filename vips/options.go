@@ -2,20 +2,20 @@ package vips
 
 import "github.com/IvanDec0/go-vips/internal/core"
 
-// WithAccess sets the libvips loader access mode.
+// WithAccess sets the loader access mode. It is accepted for API compatibility.
 func WithAccess(mode AccessMode) LoadOption { return core.WithAccess(mode) }
 
-// WithFailOn sets how strictly libvips reports truncated or corrupt input.
+// WithFailOn sets how strictly truncated or corrupt input is reported. It is accepted for API compatibility.
 func WithFailOn(mode FailOn) LoadOption { return core.WithFailOn(mode) }
 
-// WithShrinkOnLoad asks the loader to decode JPEG/WebP at 1/shrink scale.
+// WithShrinkOnLoad asks the decoder to shrink the image by the given factor.
 func WithShrinkOnLoad(shrink int) LoadOption { return core.WithShrinkOnLoad(shrink) }
 
 // WithPage loads a specific 1-based page of a multi-page document.
 func WithPage(page int) LoadOption { return core.WithPage(page) }
 
-// WithLoaderOptions passes a raw libvips loader option string, e.g.
-// "shrink=2,access=sequential". It overrides the generic helpers.
+// WithLoaderOptions passes a loader option string such as
+// "shrink=2,page=1". The pure-Go loader understands shrink and page.
 func WithLoaderOptions(optionString string) LoadOption {
 	return core.WithLoaderOptions(optionString)
 }

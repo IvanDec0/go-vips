@@ -83,12 +83,8 @@ func TestDetectTinyAVIFAndHEIFBrands(t *testing.T) {
 	if got := DetectFormat(avif); got != FormatAVIF {
 		t.Fatalf("DetectFormat(tiny AVIF) = %s", got)
 	}
-	meta, err := ReadMetadata(avif)
-	if err != nil {
-		t.Fatalf("ReadMetadata(tiny AVIF): %v", err)
-	}
-	if meta.Size.Width != 2 || meta.Size.Height != 2 {
-		t.Fatalf("tiny AVIF size = %+v", meta.Size)
+	if _, err := ReadMetadata(avif); !errors.Is(err, ErrUnsupportedLoad) {
+		t.Fatalf("ReadMetadata(tiny AVIF) error = %v, want ErrUnsupportedLoad", err)
 	}
 }
 

@@ -10,14 +10,14 @@ import (
 
 func toCoreOptions(opts Options) core.Options { return core.Options(opts) }
 
-// Configure applies process-global libvips tuning. libvips is process-global,
-// so the last call wins; call it at startup before concurrent work begins.
+// Configure applies process-global engine tuning. The last call wins; call it
+// at startup before concurrent work begins.
 func Configure(cfg Config) error { return engine.Configure(cfg) }
 
 // Configuration returns the last configuration passed to Configure.
 func Configuration() Config { return engine.Configuration() }
 
-// DefaultConfig returns the zero configuration (libvips defaults, no output
+// DefaultConfig returns the zero configuration (default concurrency, no output
 // dimension cap).
 func DefaultConfig() Config { return engine.DefaultConfig() }
 
@@ -26,47 +26,47 @@ func DefaultConfig() Config { return engine.DefaultConfig() }
 // callers that only change this setting.
 func SetMaxDimension(limit int) { engine.SetMaxDimension(limit) }
 
-// EffectiveConcurrency reports libvips' current worker concurrency.
+// EffectiveConcurrency reports the configured concurrency, or GOMAXPROCS when
+// no explicit concurrency is configured.
 func EffectiveConcurrency() int { return engine.EffectiveConcurrency() }
 
-// Version returns the linked libvips version string.
+// Version returns the pure-Go engine version string.
 func Version() string { return engine.Version() }
 
-// MajorVersion returns the linked libvips major version.
+// MajorVersion returns 0 for the pure-Go engine.
 func MajorVersion() int { return engine.MajorVersion() }
 
-// MinorVersion returns the linked libvips minor version.
+// MinorVersion returns 0 for the pure-Go engine.
 func MinorVersion() int { return engine.MinorVersion() }
 
-// MicroVersion returns the linked libvips micro version.
+// MicroVersion returns 0 for the pure-Go engine.
 func MicroVersion() int { return engine.MicroVersion() }
 
-// MemoryStats reports libvips tracked allocations.
+// MemoryStats reports Go heap statistics.
 func MemoryStats() MemoryInfo { return engine.MemoryStats() }
 
-// FormatCapabilities reports whether the linked libvips build can load and
-// save the format. Results are cached for the process lifetime.
+// FormatCapabilities reports whether the pure-Go codecs can load and save the
+// format.
 func FormatCapabilities(f Format) (load bool, save bool) {
 	return engine.FormatCapabilities(f)
 }
 
-// IsLoadSupported reports whether the format has a loader operation.
+// IsLoadSupported reports whether the pure-Go codec can decode the format.
 func IsLoadSupported(f Format) bool { return engine.IsLoadSupported(f) }
 
-// IsSaveSupported reports whether the format has a saver operation. Format
-// constraints (for example an AVIF encoder inside libheif) may still fail at
-// encode time; use TrySaveSupport for a real encode probe if needed.
+// IsSaveSupported reports whether the pure-Go codec can encode the format.
+// Use TrySaveSupport for a real encode probe.
 func IsSaveSupported(f Format) bool { return engine.IsSaveSupported(f) }
 
 // SupportedFormats returns formats loadable by this build.
 func SupportedFormats() []Format { return engine.SupportedFormats() }
 
-// IsOperationSupported reports whether the linked libvips build exposes the
-// named operation (for example "text" or "composite2").
+// IsOperationSupported reports whether the pure-Go engine implements the named
+// operation (for example "text" or "composite2").
 func IsOperationSupported(nickname string) bool { return engine.IsOperationSupported(nickname) }
 
-// TrySaveSupport performs a tiny real encode to confirm the format works end to
-// end (useful for AVIF encoders that may be missing inside libheif).
+// TrySaveSupport performs a tiny real encode to confirm the format works end
+// to end.
 func TrySaveSupport(f Format) bool { return engine.TrySaveSupport(f) }
 
 // Transform decodes, transforms and encodes an image buffer in one call.
@@ -107,11 +107,10 @@ func Extract(data []byte, left, top, width, height int, opts Options, loadOpts .
 	return engine.Extract(data, left, top, width, height, toCoreOptions(opts), loadOpts...)
 }
 
-// Thumbnail uses libvips' thumbnail pipeline, which leverages shrink-on-load
-// and image shrink caches for fast large reductions. When opts.Crop is true
-// (or Gravity is GravitySmart) the result fills the requested box; otherwise
-// it fits within width x height preserving aspect ratio. Height 0 keeps the
-// aspect ratio constrained by width alone.
+// Thumbnail resizes the image with the pure-Go resampling pipeline. When
+// opts.Crop is true (or Gravity is GravitySmart) the result fills the requested
+// box; otherwise it fits within width x height preserving aspect ratio. Height
+// 0 keeps the aspect ratio constrained by width alone.
 func Thumbnail(data []byte, width, height int, opts Options, loadOpts ...LoadOption) ([]byte, error) {
 	return engine.Thumbnail(data, width, height, toCoreOptions(opts), loadOpts...)
 }
@@ -175,8 +174,7 @@ func EncodeGoImage(source image.Image, opts Options) ([]byte, error) {
 }
 
 // TextImage renders text into a transparent RGBA image with the requested
-// colour applied. It requires libvips built with pango text support; check
-// IsOperationSupported("text") when the build is unknown.
+// colour applied using the built-in 5x7 uppercase bitmap font.
 func TextImage(text string, opts TextOptions) (*Image, error) {
 	inner, err := engine.TextImage(text, opts)
 	if err != nil {

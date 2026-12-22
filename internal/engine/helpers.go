@@ -5,7 +5,7 @@ import (
 	"os"
 
 	"github.com/IvanDec0/go-vips/internal/core"
-	"github.com/IvanDec0/go-vips/internal/native"
+	"github.com/IvanDec0/go-vips/internal/raster"
 )
 
 // Transform decodes, transforms and encodes an image buffer in one call.
@@ -27,8 +27,7 @@ func Convert(data []byte, format core.Format, loadOpts ...core.LoadOption) ([]by
 }
 
 // AutoOrient physically applies the EXIF orientation tag and re-encodes in the
-// source format with default options (quality 75, metadata preserved except
-// the now-stale orientation tag).
+// source format with default options.
 func AutoOrient(data []byte, loadOpts ...core.LoadOption) ([]byte, error) {
 	return Transform(data, core.Options{}, loadOpts...)
 }
@@ -82,7 +81,7 @@ func ThumbnailFile(path string, width, height int, opts core.Options, loadOpts .
 }
 
 // ThumbnailReader reads an image from an io.Reader and runs the thumbnail
-// pipeline over the encoded bytes.
+// pipeline.
 func ThumbnailReader(r io.Reader, width, height int, opts core.Options, loadOpts ...core.LoadOption) ([]byte, error) {
 	if r == nil {
 		return nil, core.NewError("thumbnail", "reader is nil", core.ErrInvalidOption)
@@ -94,38 +93,14 @@ func ThumbnailReader(r io.Reader, width, height int, opts core.Options, loadOpts
 	return Thumbnail(data, width, height, opts, loadOpts...)
 }
 
-// EncodeTo encodes the image with opts and writes the result to w.
-func (i *Image) EncodeTo(w io.Writer, opts core.Options) error {
-	if w == nil {
-		return core.NewError("encode", "writer is nil", core.ErrInvalidOption)
+// Thumbnail uses the pure-Go resampling pipeline. When opts.Crop is true (or
+// Gravity is GravitySmart) the result fills the requested box; otherwise it
+// fits within width x height preserving aspect ratio. Height 0 keeps the
+// aspect ratio constrained by width alone.
+func Thumbnail(data []byte, width, height int, opts core.Options, loadOpts ...core.LoadOption) ([]byte, error) {
+	if len(data) == 0 {
+		return nil, core.NewError("thumbnail", "", core.ErrEmptyInput)
 	}
-	data, err := i.Encode(opts)
-	if err != nil {
-		return err
-	}
-	if _, err := w.Write(data); err != nil {
-		return core.NewError("encode", "write output", err)
-	}
-	return nil
-}
-
-// SaveFile encodes the image with opts and writes it to path.
-func (i *Image) SaveFile(path string, opts core.Options) error {
-	if path == "" {
-		return core.NewError("encode", "output path is empty", core.ErrInvalidOption)
-	}
-	data, err := i.Encode(opts)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return core.NewError("encode", "write file", err)
-	}
-	return nil
-}
-
-// Thumbnail runs libvips' thumbnail pipeline over an open image handle.
-func (i *Image) Thumbnail(width, height int, opts core.Options) ([]byte, error) {
 	if width <= 0 {
 		return nil, core.NewError("thumbnail", "width must be positive", core.ErrInvalidOption)
 	}
@@ -135,26 +110,17 @@ func (i *Image) Thumbnail(width, height int, opts core.Options) ([]byte, error) 
 	if err := validateOptions(opts); err != nil {
 		return nil, err
 	}
-	source, err := i.native("thumbnail")
+	img, err := OpenBuffer(data, loadOpts...)
 	if err != nil {
 		return nil, err
 	}
-	defer source.Unref()
-	crop := 0
-	if opts.Crop || opts.Gravity == core.GravitySmart || opts.SmartCrop {
-		crop = interestingForOptions(opts)
-	}
-	size := 2 // VIPS_SIZE_DOWN
-	if opts.Enlarge {
-		size = 0 // VIPS_SIZE_BOTH
-	}
-	thumb, err := source.ThumbnailImage(width, height, size, crop, opts.NoAutoRotate)
-	if err != nil {
-		return nil, err
-	}
-	defer thumb.Unref()
-	resolved := applyDefaultOptions(opts, i.format)
-	return encodeNative(thumb, i.format, resolved)
+	defer img.Close()
+	return img.Thumbnail(width, height, opts)
+}
+
+// Resize applies a simple contain/cover resize.
+func Resize(data []byte, width, height int, opts core.Options, loadOpts ...core.LoadOption) ([]byte, error) {
+	return Thumbnail(data, width, height, opts, loadOpts...)
 }
 
 // AutoOrient returns a new image handle with the EXIF orientation physically
@@ -196,83 +162,26 @@ func (i *Image) Sharpen(sharpen core.Sharpen) (*Image, error) {
 	return i.Transform(core.Options{Sharpen: sharpen})
 }
 
-// SmartCrop crops the image to width x height using libvips attention
-// heuristics.
+// SmartCrop crops the image to width x height using the saliency map.
 func (i *Image) SmartCrop(width, height int) (*Image, error) {
 	if width <= 0 || height <= 0 {
 		return nil, core.NewError("smartcrop", "width and height must be positive", core.ErrInvalidOption)
 	}
-	source, err := i.native("smartcrop")
+	img, meta, format, loader, fields, err := i.snapshotAll("smartcrop")
 	if err != nil {
 		return nil, err
 	}
-	defer source.Unref()
-	out, err := source.SmartCrop(width, height)
-	if err != nil {
-		return nil, err
+	out := raster.SmartCrop(img, width, height)
+	if out == nil {
+		return nil, core.NewError("smartcrop", "smartcrop failed", core.ErrInvalidOption)
 	}
-	return newImage(out, i.format, i.loader), nil
-}
-
-func interestingForOptions(opts core.Options) int {
-	if opts.Gravity == core.GravitySmart || opts.SmartCrop {
-		return 3 // VIPS_INTERESTING_ATTENTION
-	}
-	return 1 // VIPS_INTERESTING_CENTRE
-}
-
-// Thumbnail uses libvips' thumbnail pipeline, which leverages shrink-on-load
-// and image shrink caches for fast large reductions. When opts.Crop is true
-// (or Gravity is GravitySmart) the result fills the requested box; otherwise
-// it fits within width x height preserving aspect ratio. Height 0 keeps the
-// aspect ratio constrained by width alone.
-func Thumbnail(data []byte, width, height int, opts core.Options, loadOpts ...core.LoadOption) ([]byte, error) {
-	if len(data) == 0 {
-		return nil, core.NewError("thumbnail", "", core.ErrEmptyInput)
-	}
-	if width <= 0 {
-		return nil, core.NewError("thumbnail", "width must be positive", core.ErrInvalidOption)
-	}
-	if height < 0 {
-		return nil, core.NewError("thumbnail", "height cannot be negative", core.ErrInvalidOption)
-	}
-	if err := validateOptions(opts); err != nil {
-		return nil, err
-	}
-	if err := ensureInit(); err != nil {
-		return nil, err
-	}
-	format := core.DetectFormat(data)
-	loader := detectLoaderName(data)
-	if loader == "" && format == core.FormatUnknown {
-		return nil, core.NewError("thumbnail", "", core.ErrUnsupportedFormat)
-	}
-	cfg := buildLoaderOptions(loadOpts)
-	optionString := loaderOptionString(cfg)
-	crop := 0
-	if opts.Crop || opts.Gravity == core.GravitySmart || opts.SmartCrop {
-		crop = interestingForOptions(opts)
-	}
-	// Size: BOTH=0, UP=1, DOWN=2, FORCE=3. "down" avoids accidental upscaling
-	// unless Enlarge is requested.
-	size := 2 // VIPS_SIZE_DOWN
-	if opts.Enlarge {
-		size = 0 // VIPS_SIZE_BOTH
-	}
-	noRotate := opts.NoAutoRotate
-	thumb, err := native.ThumbnailBuffer(data, width, height, size, crop, noRotate, optionString)
-	if err != nil {
-		if format != core.FormatUnknown && !IsLoadSupported(format) {
-			return nil, core.NewError("thumbnail", "no loader available for format "+format.String(), core.ErrUnsupportedLoad)
-		}
-		return nil, err
-	}
-	defer thumb.Unref()
-	if format == core.FormatUnknown {
-		format = core.FormatFromLoaderName(loader)
-	}
-	resolved := applyDefaultOptions(opts, format)
-	return encodeNative(thumb, format, resolved)
+	meta.Size = core.Size{Width: out.Width, Height: out.Height}
+	meta.Channels = out.Bands
+	meta.Alpha = out.HasAlpha()
+	meta.Orientation = 0
+	delete(fields, "orientation")
+	delete(fields, "exif-ifd0-Orientation")
+	return newImage(out, format, loader, meta, fields), nil
 }
 
 // ExtractArea extracts a rectangle from an open image handle.
@@ -283,7 +192,52 @@ func (i *Image) ExtractArea(left, top, width, height int) (*Image, error) {
 	return i.Transform(core.Options{Left: left, Top: top, AreaWidth: width, AreaHeight: height})
 }
 
-// Resize applies a simple contain/cover resize using the fast thumbnail path.
-func Resize(data []byte, width, height int, opts core.Options, loadOpts ...core.LoadOption) ([]byte, error) {
-	return Thumbnail(data, width, height, opts, loadOpts...)
+// EncodeTo encodes the image with opts and writes the result to w.
+func (i *Image) EncodeTo(w io.Writer, opts core.Options) error {
+	if w == nil {
+		return core.NewError("encode", "writer is nil", core.ErrInvalidOption)
+	}
+	data, err := i.Encode(opts)
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(data); err != nil {
+		return core.NewError("encode", "write output", err)
+	}
+	return nil
+}
+
+// SaveFile encodes the image with opts and writes it to path.
+func (i *Image) SaveFile(path string, opts core.Options) error {
+	if path == "" {
+		return core.NewError("encode", "output path is empty", core.ErrInvalidOption)
+	}
+	data, err := i.Encode(opts)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return core.NewError("encode", "write file", err)
+	}
+	return nil
+}
+
+// Thumbnail runs the pure-Go thumbnail pipeline over an open image handle.
+func (i *Image) Thumbnail(width, height int, opts core.Options) ([]byte, error) {
+	if width <= 0 {
+		return nil, core.NewError("thumbnail", "width must be positive", core.ErrInvalidOption)
+	}
+	if height < 0 {
+		return nil, core.NewError("thumbnail", "height cannot be negative", core.ErrInvalidOption)
+	}
+	if opts.Crop && height == 0 {
+		height = width
+	}
+	opts.Width = width
+	opts.Height = height
+	if opts.Gravity == core.GravitySmart || opts.SmartCrop {
+		opts.Crop = true
+		opts.Gravity = core.GravitySmart
+	}
+	return i.Encode(opts)
 }

@@ -5,14 +5,14 @@ import "github.com/IvanDec0/go-vips/internal/core"
 // IsSVG reports whether data looks like a textual SVG document.
 func IsSVG(data []byte) bool { return core.IsSVG(data) }
 
-// DetectFormat sniffs the container format from magic bytes. It works without
-// initializing libvips and never inspects pixels.
+// DetectFormat sniffs the container format from magic bytes. It never inspects
+// pixels.
 func DetectFormat(data []byte) Format { return core.DetectFormat(data) }
 
 // DetectFormatName returns the lowercase name of the sniffed format.
 func DetectFormatName(data []byte) string { return core.DetectFormatName(data) }
 
-// FormatFromLoaderName maps a libvips loader operation name to a Format.
+// FormatFromLoaderName maps a loader operation name to a Format.
 func FormatFromLoaderName(name string) Format { return core.FormatFromLoaderName(name) }
 
 // FormatFromExtension resolves a filename or extension with or without a dot.

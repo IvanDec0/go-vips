@@ -150,8 +150,8 @@ func (p *Pipeline) Crop(left, top, width, height int) *Pipeline {
 	return p.apply(next, err)
 }
 
-// SmartCrop crops the image to width x height using libvips attention
-// heuristics.
+// SmartCrop crops the image to width x height using a gradient-energy
+// saliency map.
 func (p *Pipeline) SmartCrop(width, height int) *Pipeline {
 	if p == nil || p.err != nil || p.img == nil {
 		return p

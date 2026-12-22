@@ -1,47 +1,17 @@
 package engine
 
 import (
+	"image/color"
 	"math"
 
 	"github.com/IvanDec0/go-vips/internal/core"
-	"github.com/IvanDec0/go-vips/internal/native"
+	"github.com/IvanDec0/go-vips/internal/raster"
 )
 
 const (
 	defaultQuality     = 75
 	defaultCompression = 6
 )
-
-type nativePipeline struct {
-	img *native.Image
-}
-
-func (p *nativePipeline) replace(next *native.Image) {
-	if p.img != nil {
-		p.img.Unref()
-	}
-	p.img = next
-}
-
-func (p *nativePipeline) close() {
-	if p == nil || p.img == nil {
-		return
-	}
-	p.img.Unref()
-	p.img = nil
-}
-
-func (p *nativePipeline) step(fn func(*native.Image) (*native.Image, error)) error {
-	next, err := fn(p.img)
-	if err != nil {
-		return err
-	}
-	if next == nil {
-		return core.NewError("pipeline", "libvips returned no image", nil)
-	}
-	p.replace(next)
-	return nil
-}
 
 func validateOptions(o core.Options) error {
 	if o.Width < 0 || o.Height < 0 || o.AreaWidth < 0 || o.AreaHeight < 0 {
@@ -56,12 +26,6 @@ func validateOptions(o core.Options) error {
 	if o.RotateDegrees < -360 || o.RotateDegrees > 360 {
 		return core.NewError("validate options", "rotate degrees must be between -360 and 360", core.ErrInvalidOption)
 	}
-	if o.Median < 0 {
-		return core.NewError("validate options", "median size cannot be negative", core.ErrInvalidOption)
-	}
-	if o.Modulate != nil && (o.Modulate.Brightness < 0 || o.Modulate.Saturation < 0) {
-		return core.NewError("validate options", "modulate brightness and saturation cannot be negative", core.ErrInvalidOption)
-	}
 	if o.Rotate != 0 {
 		normalized := int(o.Rotate) % 360
 		if normalized < 0 {
@@ -70,6 +34,12 @@ func validateOptions(o core.Options) error {
 		if normalized%45 != 0 {
 			return core.NewError("validate options", "rotate must be a multiple of 45 degrees", core.ErrInvalidOption)
 		}
+	}
+	if o.Median < 0 {
+		return core.NewError("validate options", "median size cannot be negative", core.ErrInvalidOption)
+	}
+	if o.Modulate != nil && (o.Modulate.Brightness < 0 || o.Modulate.Saturation < 0) {
+		return core.NewError("validate options", "modulate brightness and saturation cannot be negative", core.ErrInvalidOption)
 	}
 	limit := maxDimensionLimit()
 	if limit > 0 {
@@ -99,8 +69,6 @@ func applyDefaultOptions(o core.Options, format core.Format) core.Options {
 		o.Interpretation = core.InterpretationSRGB
 	}
 	if o.Palette && o.Speed == 0 {
-		// Match libvips' historical default effort when palette quantisation
-		// is requested, unless the caller explicitly picked another speed.
 		o.Speed = 3
 	}
 	return o
@@ -134,56 +102,7 @@ func roundFloat(value float64) int {
 	return int(math.Floor(value + 0.5))
 }
 
-func calculateShrink(factor float64, interpolator core.Interpolator) int {
-	if factor <= 0 || math.IsNaN(factor) || math.IsInf(factor, 0) {
-		return 1
-	}
-	var shrink float64
-	windowSize := native.InterpolatorWindowSize(interpolatorName(interpolator))
-	if factor >= 2 && windowSize > 3 {
-		shrink = math.Floor(factor * 3.0 / windowSize)
-	} else {
-		shrink = math.Floor(factor)
-	}
-	if shrink < 1 {
-		return 1
-	}
-	return int(shrink)
-}
-
-func interpolatorName(i core.Interpolator) string {
-	name := i.String()
-	if name == "" || name == "bicubic" {
-		if i == core.InterpolatorBicubic {
-			return "bicubic"
-		}
-	}
-	switch i {
-	case core.InterpolatorBilinear:
-		return "bilinear"
-	case core.InterpolatorNohalo:
-		return "nohalo"
-	case core.InterpolatorNearest:
-		return "nearest"
-	case core.InterpolatorLanczos2:
-		return "lanczos2"
-	case core.InterpolatorLanczos3:
-		return "lanczos3"
-	case core.InterpolatorLBB:
-		return "lbb"
-	default:
-		return "bicubic"
-	}
-}
-
-func extendColor(o core.Options) (r, g, b float64) {
-	if o.Background != nil {
-		return float64(o.Background.R), float64(o.Background.G), float64(o.Background.B)
-	}
-	return 0, 0, 0
-}
-
-func calculateCrop(inWidth, inHeight, outWidth, outHeight int, gravity core.Gravity) (int, int) {
+func cropOffsets(inWidth, inHeight, outWidth, outHeight int, gravity core.Gravity) (int, int) {
 	left, top := 0, 0
 	switch gravity {
 	case core.GravityNorth:
@@ -200,333 +119,212 @@ func calculateCrop(inWidth, inHeight, outWidth, outHeight int, gravity core.Grav
 		left = (inWidth - outWidth + 1) / 2
 		top = (inHeight - outHeight + 1) / 2
 	}
-	return left, top
-}
-
-func imageDimensions(img *native.Image) (int, int) {
-	if img == nil {
-		return 0, 0
-	}
-	return img.Width(), img.Height()
-}
-
-func opRotate(p *nativePipeline, angle int) error {
-	normalized := ((angle % 360) + 360) % 360
-	if normalized == 0 {
-		return nil
-	}
-	if normalized%90 != 0 {
-		return opRotateDegrees(p, float64(normalized))
-	}
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Rotate(normalized)
-	})
-}
-
-func opRotateDegrees(p *nativePipeline, degrees float64) error {
-	if degrees == 0 {
-		return nil
-	}
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.RotateDegrees(degrees)
-	})
-}
-
-func opFlip(p *nativePipeline, direction core.Direction) error {
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Flip(int(direction))
-	})
-}
-
-func opShrink(p *nativePipeline, shrink int) error {
-	if shrink <= 1 {
-		return nil
-	}
-	scale := float64(shrink)
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Shrink(scale, scale)
-	})
-}
-
-func opReduce(p *nativePipeline, hshrink, vshrink float64) error {
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Reduce(hshrink, vshrink)
-	})
-}
-
-func opAffine(p *nativePipeline, sx, sy float64, interpolator core.Interpolator, extend core.Extend) error {
-	ext := int(extend)
-	if ext > int(core.ExtendBackground) {
-		ext = int(core.ExtendBackground)
-	}
-	name := interpolatorName(interpolator)
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Affine(sx, sy, ext, name)
-	})
-}
-
-func opZoom(p *nativePipeline, factor int) error {
-	if factor <= 0 {
-		return core.NewError("zoom", "zoom factor must be positive", core.ErrInvalidOption)
-	}
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Zoom(factor)
-	})
-}
-
-func opExtract(p *nativePipeline, left, top, width, height int) error {
 	if left < 0 {
 		left = 0
 	}
 	if top < 0 {
 		top = 0
 	}
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.ExtractArea(left, top, width, height)
-	})
+	return left, top
 }
 
-func opSmartCrop(p *nativePipeline, width, height int) error {
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.SmartCrop(width, height)
-	})
-}
-
-func opEmbed(p *nativePipeline, left, top, width, height int, o core.Options) error {
-	extend := int(o.Extend)
-	if extend > int(core.ExtendBackground) {
-		extend = int(core.ExtendBackground)
+func targetSize(inWidth, inHeight int, o core.Options) (int, int) {
+	width, height := o.Width, o.Height
+	if o.Force {
+		if width <= 0 && height > 0 {
+			width = roundFloat(float64(inWidth) * float64(height) / float64(inHeight))
+		}
+		if height <= 0 && width > 0 {
+			height = roundFloat(float64(inHeight) * float64(width) / float64(inWidth))
+		}
+		if width <= 0 {
+			width = inWidth
+		}
+		if height <= 0 {
+			height = inHeight
+		}
+		return maxInt(width, 1), maxInt(height, 1)
 	}
-	r, g, b := extendColor(o)
-	alpha := 0
-	if p.img != nil && p.img.HasAlpha() {
-		alpha = 1
+	if width > 0 && height > 0 {
+		scale := math.Min(float64(width)/float64(inWidth), float64(height)/float64(inHeight))
+		if !o.Enlarge && scale > 1 {
+			scale = 1
+		}
+		return maxInt(roundFloat(float64(inWidth)*scale), 1), maxInt(roundFloat(float64(inHeight)*scale), 1)
 	}
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Embed(left, top, width, height, extend, alpha, r, g, b)
-	})
+	if width > 0 {
+		scale := float64(width) / float64(inWidth)
+		if !o.Enlarge && scale > 1 {
+			scale = 1
+		}
+		return maxInt(roundFloat(float64(inWidth)*scale), 1), maxInt(roundFloat(float64(inHeight)*scale), 1)
+	}
+	if height > 0 {
+		scale := float64(height) / float64(inHeight)
+		if !o.Enlarge && scale > 1 {
+			scale = 1
+		}
+		return maxInt(roundFloat(float64(inWidth)*scale), 1), maxInt(roundFloat(float64(inHeight)*scale), 1)
+	}
+	return inWidth, inHeight
 }
 
-func opFindTrim(p *nativePipeline, o core.Options) (left, top, width, height int, err error) {
-	r, g, b := 0.0, 0.0, 0.0
+func applyGeometry(img *raster.Image, o core.Options) (*raster.Image, error) {
+	if img == nil {
+		return nil, core.NewError("geometry", "", core.ErrClosed)
+	}
+	background := core.ColorBlack
 	if o.Background != nil {
-		r, g, b = float64(o.Background.R), float64(o.Background.G), float64(o.Background.B)
+		background = *o.Background
 	}
-	return p.img.TrimBounds(r, g, b, o.Threshold)
-}
-
-func opFlatten(p *nativePipeline, o core.Options) error {
-	if o.Background == nil || *o.Background == core.ColorBlack || p.img == nil || !p.img.HasAlpha() {
-		return nil
-	}
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Flatten(float64(o.Background.R), float64(o.Background.G), float64(o.Background.B))
-	})
-}
-
-func opGaussBlur(p *nativePipeline, blur core.GaussianBlur) error {
-	if blur.Sigma <= 0 && blur.MinAmpl <= 0 {
-		return nil
-	}
-	minAmpl := blur.MinAmpl
-	if minAmpl <= 0 {
-		minAmpl = 0.2
-	}
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.GaussBlur(blur.Sigma, minAmpl)
-	})
-}
-
-func opSharpen(p *nativePipeline, sharpen core.Sharpen) error {
-	if !((sharpen.Radius > 0 && sharpen.Y2 > 0) || sharpen.Y3 > 0) {
-		return nil
-	}
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Sharpen(sharpen.Radius, sharpen.X1, sharpen.Y2, sharpen.Y3, sharpen.M1, sharpen.M2)
-	})
-}
-
-func opGamma(p *nativePipeline, exponent float64) error {
-	if exponent <= 0 {
-		return nil
-	}
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Gamma(exponent)
-	})
-}
-
-func opBrightness(p *nativePipeline, offset float64) error {
-	if offset == 0 {
-		return nil
-	}
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Linear1(1.0, offset)
-	})
-}
-
-func opContrast(p *nativePipeline, contrast float64) error {
-	if contrast <= 0 || contrast == 1 {
-		return nil
-	}
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Linear1(contrast, 0.0)
-	})
-}
-
-func opInvert(p *nativePipeline) error {
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Invert()
-	})
-}
-
-func opNormalize(p *nativePipeline) error {
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.HistNorm()
-	})
-}
-
-func opEqualize(p *nativePipeline) error {
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.HistEqual()
-	})
-}
-
-func opMedian(p *nativePipeline, size int) error {
-	if size <= 0 {
-		return nil
-	}
-	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.Median(size)
-	})
-}
-
-func opModulate(p *nativePipeline, modulate core.Modulate) error {
-	if modulate.Brightness == 1 && modulate.Saturation == 1 && modulate.Hue == 0 {
-		return nil
-	}
-	next, err := applyModulate(p.img, modulate.Brightness, modulate.Saturation, modulate.Hue)
-	if err != nil {
-		return err
-	}
-	p.replace(next)
-	return nil
-}
-
-func shrinkOnLoad(source *native.Image, factor float64, shrink int) (*native.Image, float64, error) {
-	if shrink < 2 {
-		return nil, factor, core.NewError("shrink on load", "only available for shrink >= 2", core.ErrInvalidOption)
-	}
-	loadShrink := 1
-	switch {
-	case shrink >= 8:
-		factor /= 8
-		loadShrink = 8
-	case shrink >= 4:
-		factor /= 4
-		loadShrink = 4
-	default:
-		factor /= 2
-		loadShrink = 2
-	}
-	loaded, err := source.ReloadBuffer("shrink=" + itoa(loadShrink))
-	if err != nil {
-		return nil, factor, err
-	}
-	return loaded, factor, nil
-}
-
-func extractOrEmbed(p *nativePipeline, o core.Options) error {
-	inWidth, inHeight := imageDimensions(p.img)
-	switch {
-	case o.Gravity == core.GravitySmart || o.SmartCrop:
-		if inWidth <= o.Width && inHeight <= o.Height {
-			return nil
+	bgColor := colorFromCore(background)
+	if o.Trim {
+		left, top, width, height := raster.TrimBounds(img, bgColor, o.Threshold)
+		if width <= 0 || height <= 0 {
+			return nil, core.NewError("trim", "trimmed area is empty", core.ErrInvalidOption)
 		}
-		return opSmartCrop(p, minInt(inWidth, o.Width), minInt(inHeight, o.Height))
-	case o.Crop:
-		if inWidth <= o.Width && inHeight <= o.Height {
-			return nil
+		img = raster.ExtractArea(img, left, top, width, height)
+		if img == nil {
+			return nil, core.NewError("trim", "trimmed area is empty", core.ErrInvalidOption)
 		}
-		left, top := calculateCrop(inWidth, inHeight, o.Width, o.Height, o.Gravity)
-		if left < 0 {
-			left = 0
+	}
+	if o.Top != 0 || o.Left != 0 || o.AreaWidth != 0 || o.AreaHeight != 0 {
+		width := o.AreaWidth
+		height := o.AreaHeight
+		if width == 0 {
+			width = o.Width
 		}
-		if top < 0 {
-			top = 0
-		}
-		return opExtract(p, left, top, minInt(inWidth, o.Width), minInt(inHeight, o.Height))
-	case o.Embed:
-		left := (o.Width - inWidth) / 2
-		top := (o.Height - inHeight) / 2
-		return opEmbed(p, left, top, o.Width, o.Height, o)
-	case o.Trim:
-		left, top, width, height, err := opFindTrim(p, o)
-		if err != nil {
-			return err
+		if height == 0 {
+			height = o.Height
 		}
 		if width <= 0 || height <= 0 {
-			return core.NewError("trim", "trimmed area is empty", core.ErrInvalidOption)
+			return nil, core.NewError("extract area", "extract area width/height params are required", core.ErrInvalidOption)
 		}
-		return opExtract(p, left, top, width, height)
-	case o.Top != 0 || o.Left != 0 || o.AreaWidth != 0 || o.AreaHeight != 0:
-		areaWidth := o.AreaWidth
-		areaHeight := o.AreaHeight
-		if areaWidth == 0 {
-			areaWidth = o.Width
+		extracted := raster.ExtractArea(img, o.Left, o.Top, width, height)
+		if extracted == nil {
+			return nil, core.NewError("extract area", "extract area is empty", core.ErrInvalidOption)
 		}
-		if areaHeight == 0 {
-			areaHeight = o.Height
-		}
-		if areaWidth == 0 || areaHeight == 0 {
-			return core.NewError("extract area", "extract area width/height params are required", core.ErrInvalidOption)
-		}
-		return opExtract(p, o.Left, o.Top, areaWidth, areaHeight)
+		return extracted, nil
 	}
-	return nil
-}
-
-func imageCalculations(o *core.Options, inWidth, inHeight int) float64 {
-	factor := 1.0
-	xfactor := float64(inWidth) / float64(o.Width)
-	yfactor := float64(inHeight) / float64(o.Height)
-	switch {
-	case o.Width > 0 && o.Height > 0:
-		if o.Crop {
-			factor = math.Min(xfactor, yfactor)
-		} else {
-			factor = math.Max(xfactor, yfactor)
+	if o.Zoom != 0 {
+		zoomed := raster.Zoom(img, o.Zoom+1)
+		if zoomed == nil {
+			return nil, core.NewError("zoom", "zoom factor must be positive", core.ErrInvalidOption)
 		}
-	case o.Width > 0:
-		if o.Crop {
-			o.Height = inHeight
-		} else {
-			factor = xfactor
-			o.Height = roundFloat(float64(inHeight) / factor)
-		}
-	case o.Height > 0:
-		if o.Crop {
-			o.Width = inWidth
-		} else {
-			factor = yfactor
-			o.Width = roundFloat(float64(inWidth) / factor)
-		}
-	default:
-		o.Width = inWidth
-		o.Height = inHeight
+		img = zoomed
 	}
-	return factor
+	if (o.Gravity == core.GravitySmart || o.SmartCrop) && o.Width > 0 && o.Height > 0 {
+		if img.Width >= o.Width && img.Height >= o.Height {
+			return raster.SmartCrop(img, o.Width, o.Height), nil
+		}
+		return raster.Resize(img, o.Width, o.Height, o.Interpolator), nil
+	}
+	if o.Width <= 0 && o.Height <= 0 {
+		return img, nil
+	}
+	if o.Crop && o.Width > 0 && o.Height > 0 {
+		if !o.Enlarge && img.Width <= o.Width && img.Height <= o.Height {
+			return img, nil
+		}
+		scale := math.Max(float64(o.Width)/float64(img.Width), float64(o.Height)/float64(img.Height))
+		if !o.Enlarge && scale > 1 {
+			scale = 1
+		}
+		resizedWidth := maxInt(roundFloat(float64(img.Width)*scale), 1)
+		resizedHeight := maxInt(roundFloat(float64(img.Height)*scale), 1)
+		resized := raster.Resize(img, resizedWidth, resizedHeight, o.Interpolator)
+		left, top := cropOffsets(resized.Width, resized.Height, o.Width, o.Height, o.Gravity)
+		cropped := raster.ExtractArea(resized, left, top, minInt(o.Width, resized.Width), minInt(o.Height, resized.Height))
+		if cropped == nil {
+			return nil, core.NewError("crop", "crop area is empty", core.ErrInvalidOption)
+		}
+		return cropped, nil
+	}
+	if o.Embed && o.Width > 0 && o.Height > 0 {
+		scale := math.Min(float64(o.Width)/float64(img.Width), float64(o.Height)/float64(img.Height))
+		if !o.Enlarge && scale > 1 {
+			scale = 1
+		}
+		resizedWidth := maxInt(roundFloat(float64(img.Width)*scale), 1)
+		resizedHeight := maxInt(roundFloat(float64(img.Height)*scale), 1)
+		resized := img
+		if resizedWidth != img.Width || resizedHeight != img.Height {
+			resized = raster.Resize(img, resizedWidth, resizedHeight, o.Interpolator)
+		}
+		left := (o.Width - resized.Width) / 2
+		top := (o.Height - resized.Height) / 2
+		embedded := raster.Embed(resized, left, top, o.Width, o.Height, o.Extend, bgColor)
+		if embedded == nil {
+			return nil, core.NewError("embed", "embed failed", core.ErrInvalidOption)
+		}
+		return embedded, nil
+	}
+	width, height := targetSize(img.Width, img.Height, o)
+	if width == img.Width && height == img.Height {
+		return img, nil
+	}
+	return raster.Resize(img, width, height, o.Interpolator), nil
 }
 
-func shouldTransformImage(o core.Options, inWidth, inHeight int) bool {
-	return o.Force || (o.Width > 0 && o.Width != inWidth) ||
-		(o.Height > 0 && o.Height != inHeight) || o.AreaWidth > 0 || o.AreaHeight > 0 ||
-		o.Trim
+func colorFromCore(value core.Color) color.NRGBA {
+	return color.NRGBA{R: value.R, G: value.G, B: value.B, A: 255}
 }
 
-// transformPipeline runs the decode-independent resize/orientation/effect
-// pipeline and returns a new native image reference. The caller owns the
-// result. The source reference is borrowed and never consumed.
-func transformPipeline(source *native.Image, format core.Format, opts core.Options) (*native.Image, core.Options, error) {
+func applyEffects(img *raster.Image, o core.Options) (*raster.Image, error) {
+	if o.GaussianBlur.Sigma > 0 || o.GaussianBlur.MinAmpl > 0 {
+		sigma := o.GaussianBlur.Sigma
+		if sigma <= 0 {
+			sigma = 1
+		}
+		img = raster.GaussBlur(img, sigma, o.GaussianBlur.MinAmpl)
+	}
+	if (o.Sharpen.Radius > 0 && o.Sharpen.Y2 > 0) || o.Sharpen.Y3 > 0 {
+		img = raster.Sharpen(img, o.Sharpen)
+	}
+	if o.Invert {
+		img = raster.Invert(img)
+	}
+	if o.Normalize {
+		img = raster.Normalize(img)
+	}
+	if o.Equalize {
+		img = raster.Equalize(img)
+	}
+	if o.Median > 0 {
+		medianed := raster.Median(img, o.Median)
+		if medianed == nil {
+			return nil, core.NewError("median", "median filter failed", core.ErrInvalidOption)
+		}
+		img = medianed
+	}
+	if o.Modulate != nil {
+		img = raster.Modulate(img, o.Modulate.Brightness, o.Modulate.Saturation, o.Modulate.Hue)
+	}
+	if o.Background != nil && img.HasAlpha() {
+		img = img.Flatten(colorFromCore(*o.Background))
+	}
+	if o.Gamma > 0 {
+		img = raster.Gamma(img, o.Gamma)
+	}
+	if o.Brightness != 0 {
+		img = raster.Linear(img, []float64{1}, []float64{o.Brightness})
+	}
+	if o.Contrast > 0 && o.Contrast != 1 {
+		img = raster.Linear(img, []float64{o.Contrast}, []float64{0})
+	}
+	if o.Interpretation != core.InterpretationUnspecified && o.Interpretation != core.InterpretationSRGB && o.Interpretation != core.InterpretationRGB {
+		converted := raster.Colourspace(img, o.Interpretation)
+		if converted == nil {
+			return nil, core.NewError("colourspace", "interpretation conversion is not supported", core.ErrUnsupportedOperation)
+		}
+		img = converted
+	}
+	return img, nil
+}
+
+// transformPipeline runs the orientation/geometry/effects pipeline and returns
+// a new raster image. The source is never mutated.
+func transformPipeline(source *raster.Image, orientation int, format core.Format, opts core.Options) (*raster.Image, core.Options, error) {
 	if err := validateOptions(opts); err != nil {
 		return nil, opts, err
 	}
@@ -534,25 +332,14 @@ func transformPipeline(source *native.Image, format core.Format, opts core.Optio
 	if source == nil {
 		return nil, o, core.NewError("transform", "", core.ErrClosed)
 	}
-	p := &nativePipeline{img: source.Ref()}
-	if p.img == nil {
-		return nil, o, core.NewError("transform", "", core.ErrClosed)
+	if o.InputICC != "" || o.OutputICC != "" {
+		return nil, o, core.NewError("transform", "ICC transforms are not supported by the pure-Go engine", core.ErrUnsupportedOperation)
 	}
-	fail := func(err error) (*native.Image, core.Options, error) {
-		p.close()
-		return nil, o, err
-	}
-
+	img := source.Clone()
 	rotate := int(o.Rotate)
 	flip := o.Flip
 	flop := o.Flop
 	if !o.NoAutoRotate && rotate == 0 && o.RotateDegrees == 0 {
-		orientation := exifInt(p.img, exifOrientation)
-		if orientation == 0 {
-			if metaOrientation := p.img.OrientationMeta(); metaOrientation > 1 {
-				orientation = metaOrientation
-			}
-		}
 		autoRotate, autoFlip := rotationForOrientation(orientation)
 		if autoFlip {
 			flip = true
@@ -561,159 +348,43 @@ func transformPipeline(source *native.Image, format core.Format, opts core.Optio
 			rotate = autoRotate
 		}
 	}
-	geometryChanged := false
 	if rotate != 0 {
-		if err := opRotate(p, rotate); err != nil {
-			return fail(err)
-		}
-		geometryChanged = true
+		img = raster.Rotate(img, rotate)
 	}
 	if o.RotateDegrees != 0 {
-		if err := opRotateDegrees(p, o.RotateDegrees); err != nil {
-			return fail(err)
-		}
-		geometryChanged = true
+		img = raster.RotateDegrees(img, o.RotateDegrees)
 	}
 	if flip {
-		if err := opFlip(p, core.DirectionHorizontal); err != nil {
-			return fail(err)
-		}
-		geometryChanged = true
+		img = raster.Flip(img, core.DirectionHorizontal)
 	}
 	if flop {
-		if err := opFlip(p, core.DirectionVertical); err != nil {
-			return fail(err)
-		}
-		geometryChanged = true
+		img = raster.Flip(img, core.DirectionVertical)
 	}
-	if geometryChanged {
-		p.img.RemoveField("orientation")
-		p.img.RemoveField(exifOrientation)
+	var err error
+	img, err = applyGeometry(img, o)
+	if err != nil {
+		return nil, o, err
 	}
-	inWidth, inHeight := imageDimensions(p.img)
+	img, err = applyEffects(img, o)
+	if err != nil {
+		return nil, o, err
+	}
+	if o.Interpretation != core.InterpretationUnspecified {
+		o.Interpretation = core.InterpretationUnspecified
+	}
+	return img, o, nil
+}
 
-	if !o.Force && !o.Crop && !o.Embed && !o.Enlarge && rotate == 0 && o.RotateDegrees == 0 &&
-		(o.Width > 0 || o.Height > 0) {
-		o.Force = true
+func maxInt(a, b int) int {
+	if a > b {
+		return a
 	}
+	return b
+}
 
-	factor := imageCalculations(&o, inWidth, inHeight)
-	shrink := calculateShrink(factor, o.Interpolator)
-	residual := float64(shrink) / factor
-
-	if !o.Enlarge && !o.Force {
-		if inWidth < o.Width && inHeight < o.Height {
-			factor = 1.0
-			shrink = 1
-			residual = 0
-			o.Width = inWidth
-			o.Height = inHeight
-		}
+func minInt(a, b int) int {
+	if a < b {
+		return a
 	}
-
-	// Shrink-on-load for JPEG and WebP when we still have the original buffer
-	// and no orientation/flip transform invalidated the source pixels.
-	if (format == core.FormatJPEG || format == core.FormatWebP) && shrink >= 2 && !geometryChanged &&
-		source.HasSourceBuffer() {
-		if loaded, newFactor, err := shrinkOnLoad(source, factor, shrink); err == nil {
-			p.replace(loaded)
-			factor = math.Max(newFactor, 1.0)
-			shrink = int(math.Floor(factor))
-			residual = float64(shrink) / factor
-		}
-	}
-
-	if o.Zoom != 0 {
-		if err := opZoom(p, o.Zoom+1); err != nil {
-			return fail(err)
-		}
-	}
-
-	if shouldTransformImage(o, inWidth, inHeight) {
-		if shrink > 1 {
-			if err := opShrink(p, shrink); err != nil {
-				return fail(err)
-			}
-			shrunkWidth, shrunkHeight := imageDimensions(p.img)
-			residualX := float64(o.Width) / float64(shrunkWidth)
-			residualY := float64(o.Height) / float64(shrunkHeight)
-			if o.Crop {
-				residual = math.Max(residualX, residualY)
-			} else {
-				residual = math.Min(residualX, residualY)
-			}
-		}
-		residualX, residualY := residual, residual
-		if o.Force {
-			currentWidth, currentHeight := imageDimensions(p.img)
-			residualX = float64(o.Width) / float64(currentWidth)
-			residualY = float64(o.Height) / float64(currentHeight)
-		}
-		if o.Force || residual != 0 {
-			if residualX < 1 && residualY < 1 {
-				if err := opReduce(p, 1/residualX, 1/residualY); err != nil {
-					return fail(err)
-				}
-			} else {
-				if err := opAffine(p, residualX, residualY, o.Interpolator, o.Extend); err != nil {
-					return fail(err)
-				}
-			}
-		}
-		if o.Force {
-			o.Crop = false
-			o.Embed = false
-		}
-		if err := extractOrEmbed(p, o); err != nil {
-			return fail(err)
-		}
-	}
-
-	if err := opGaussBlur(p, o.GaussianBlur); err != nil {
-		return fail(err)
-	}
-	if err := opSharpen(p, o.Sharpen); err != nil {
-		return fail(err)
-	}
-	if o.Invert {
-		if err := opInvert(p); err != nil {
-			return fail(err)
-		}
-	}
-	if o.Normalize {
-		if err := opNormalize(p); err != nil {
-			return fail(err)
-		}
-	}
-	if o.Equalize {
-		if err := opEqualize(p); err != nil {
-			return fail(err)
-		}
-	}
-	if o.Median > 0 {
-		if err := opMedian(p, o.Median); err != nil {
-			return fail(err)
-		}
-	}
-	if o.Modulate != nil {
-		if err := opModulate(p, *o.Modulate); err != nil {
-			return fail(err)
-		}
-	}
-	if err := opFlatten(p, o); err != nil {
-		return fail(err)
-	}
-	if err := opGamma(p, o.Gamma); err != nil {
-		return fail(err)
-	}
-	if err := opBrightness(p, o.Brightness); err != nil {
-		return fail(err)
-	}
-	if err := opContrast(p, o.Contrast); err != nil {
-		return fail(err)
-	}
-
-	result := p.img
-	p.img = nil
-	return result, o, nil
+	return b
 }

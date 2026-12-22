@@ -146,8 +146,8 @@ func AllFormats() []Format {
 	}
 }
 
-// Angle is a rotation angle in degrees. Multiples of 45 use libvips' exact
-// 45-degree rotation operations; arbitrary angles use vips_rotate.
+// Angle is a rotation angle in degrees. Multiples of 45 use exact rotation;
+// arbitrary angles use expanded-canvas rotation.
 type Angle int
 
 const (
@@ -211,8 +211,8 @@ const (
 	DirectionVertical
 )
 
-// Interpretation maps libvips colour interpretations. The zero value asks the
-// library to choose the sensible default (sRGB) during encoding.
+// Interpretation maps colour interpretations. The zero value asks the library
+// to choose the sensible default (sRGB) during encoding.
 type Interpretation int
 
 const (
@@ -287,13 +287,13 @@ var (
 // Hex returns the lowercase #rrggbb representation.
 func (c Color) Hex() string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 
-// GaussianBlur controls libvips gaussblur.
+// GaussianBlur controls Gaussian blurring.
 type GaussianBlur struct {
 	Sigma   float64
 	MinAmpl float64
 }
 
-// Sharpen controls libvips sharpen.
+// Sharpen controls sharpening.
 type Sharpen struct {
 	Radius int
 	X1     float64
@@ -491,7 +491,7 @@ type ImageMetadata struct {
 	EXIF        EXIF
 }
 
-// EXIF contains the common EXIF fields exposed by libvips.
+// EXIF contains the common EXIF fields parsed from the image.
 type EXIF struct {
 	Make                    string
 	Model                   string
@@ -546,7 +546,7 @@ type EXIF struct {
 	GPSDateStamp            string
 }
 
-// AccessMode selects the libvips loader access pattern.
+// AccessMode selects the loader access pattern (compatibility setting).
 type AccessMode int
 
 const (
@@ -555,7 +555,7 @@ const (
 	AccessSequential
 )
 
-// FailOn selects how strictly libvips reports truncated or corrupt input.
+// FailOn selects how strictly truncated or corrupt input is reported.
 type FailOn int
 
 const (
@@ -596,32 +596,30 @@ func WithPage(page int) LoadOption {
 	return func(o *LoadOptions) { o.Page = page }
 }
 
-// WithLoaderOptions passes raw libvips loader option string, e.g.
-// "shrink=2,access=sequential". It overrides the generic helpers.
+// WithLoaderOptions passes a loader option string, e.g. "shrink=2,page=1".
 func WithLoaderOptions(optionString string) LoadOption {
 	return func(o *LoadOptions) { o.OptionString = strings.TrimSpace(optionString) }
 }
 
-// Config controls libvips process-global tuning.
+// Config controls process-global engine tuning.
 type Config struct {
-	// Concurrency is the number of libvips worker threads. Zero leaves the
-	// libvips default; >0 calls vips_concurrency_set.
+	// Concurrency is the requested worker concurrency. Zero uses GOMAXPROCS.
 	Concurrency int
-	// CacheMaxMem is the operation cache memory budget in bytes. Zero leaves
-	// the libvips default.
+	// CacheMaxMem is retained for API compatibility; the pure-Go engine does
+	// not use a libvips operation cache.
 	CacheMaxMem int64
-	// CacheMaxOps is the operation cache entry budget. Zero leaves default.
+	// CacheMaxOps is retained for API compatibility.
 	CacheMaxOps int
-	// CacheTrace enables libvips cache tracing when true.
+	// CacheTrace is retained for API compatibility.
 	CacheTrace bool
-	// DisableVector disables SIMD vectorisation (useful when chasing bugs).
+	// DisableVector is retained for API compatibility.
 	DisableVector bool
 	// MaxDimension optionally caps requested output/area sides. Zero means no
-	// library-side cap beyond libvips limits.
+	// library-side cap.
 	MaxDimension int
 }
 
-// MemoryInfo reflects libvips tracked allocations.
+// MemoryInfo reports memory usage statistics.
 type MemoryInfo struct {
 	Memory          int64
 	MemoryHighwater int64

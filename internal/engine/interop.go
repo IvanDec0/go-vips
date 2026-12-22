@@ -1,36 +1,42 @@
 package engine
 
 import (
-	"bytes"
 	"image"
-	"image/draw"
-	"image/png"
 
+	"github.com/IvanDec0/go-vips/internal/codec"
 	"github.com/IvanDec0/go-vips/internal/core"
-	"github.com/IvanDec0/go-vips/internal/native"
+	"github.com/IvanDec0/go-vips/internal/raster"
 )
 
-const bandFormatUchar = 0
-
-// OpenGoImage converts a Go image.Image into a libvips image. The pixel data
-// is copied into native memory; PNG is the default output format when the
-// resulting handle is encoded without an explicit Options.Type.
+// OpenGoImage converts a Go image.Image into an engine image. PNG is the
+// default output format when encoding without an explicit Options.Type.
 func OpenGoImage(source image.Image) (*Image, error) {
 	if source == nil {
 		return nil, core.NewError("open go image", "image is nil", core.ErrInvalidOption)
 	}
-	bounds := source.Bounds()
-	width, height := bounds.Dx(), bounds.Dy()
-	if width <= 0 || height <= 0 {
+	rasterImage := raster.FromGoImage(source)
+	if rasterImage == nil {
 		return nil, core.NewError("open go image", "image has empty bounds", core.ErrInvalidOption)
 	}
-	target := image.NewNRGBA(image.Rect(0, 0, width, height))
-	draw.Draw(target, target.Bounds(), source, bounds.Min, draw.Src)
-	nativeImg, err := native.ImageFromRGBA(target.Pix, width, height)
-	if err != nil {
-		return nil, err
+	space := "srgb"
+	if rasterImage.IsGray() {
+		space = "b-w"
 	}
-	return newImage(nativeImg, core.FormatPNG, "go-image"), nil
+	meta := core.ImageMetadata{
+		Size:        core.Size{Width: rasterImage.Width, Height: rasterImage.Height},
+		Channels:    rasterImage.Bands,
+		Alpha:       rasterImage.HasAlpha(),
+		Type:        core.FormatPNG.String(),
+		Format:      core.FormatPNG,
+		Space:       space,
+		Colourspace: space,
+		Pages:       1,
+		PageHeight:  rasterImage.Height,
+		DensityX:    72,
+		DensityY:    72,
+		Loader:      "go-image",
+	}
+	return newImage(rasterImage, core.FormatPNG, "go-image", meta, map[string]codec.Field{}), nil
 }
 
 // EncodeGoImage converts a Go image.Image and encodes it with opts. When
@@ -63,102 +69,16 @@ func Decode(data []byte, opts core.Options, loadOpts ...core.LoadOption) (image.
 	return transformed.ToGoImage()
 }
 
-func goImageFallback(img *native.Image) (image.Image, error) {
-	data, err := encodeNative(img, core.FormatPNG, core.Options{Type: core.FormatPNG})
-	if err != nil {
-		return nil, err
-	}
-	return png.Decode(bytes.NewReader(data))
-}
-
-// ToGoImage converts the image into an 8-bit sRGB Go image.Image without an
-// encode round-trip for 8-bit inputs. Other bit depths and uncommon colour
-// spaces fall back to a PNG encode/decode.
+// ToGoImage converts the image into an 8-bit Go image.Image without an encode
+// round-trip.
 func (i *Image) ToGoImage() (image.Image, error) {
-	source, err := i.native("to go image")
+	img, err := i.snapshot("to go image")
 	if err != nil {
 		return nil, err
 	}
-	defer source.Unref()
-	prepared := source.Ref()
-	if prepared == nil {
-		return nil, core.NewError("to go image", "", core.ErrClosed)
+	out := img.ToGoImage()
+	if out == nil {
+		return nil, core.NewError("to go image", "image has no pixels", nil)
 	}
-	defer func() {
-		if prepared != nil {
-			prepared.Unref()
-		}
-	}()
-	if prepared.BandFormat() != bandFormatUchar {
-		return goImageFallback(prepared)
-	}
-	interpretation := interpretationFromNative(prepared.Interpretation())
-	if interpretation != core.InterpretationSRGB && interpretation != core.InterpretationBW {
-		if prepared.ColourspaceSupported() {
-			srgb := native.InterpretationFromName("srgb")
-			if srgb >= 0 {
-				converted, convertErr := prepared.Colourspace(srgb)
-				if convertErr == nil {
-					swapNative(&prepared, converted)
-					interpretation = core.InterpretationSRGB
-				}
-			}
-		}
-	}
-	if prepared.BandFormat() != bandFormatUchar {
-		return goImageFallback(prepared)
-	}
-	if interpretation != core.InterpretationSRGB && interpretation != core.InterpretationBW {
-		return goImageFallback(prepared)
-	}
-	bands := prepared.Bands()
-	if bands < 1 || bands > 4 {
-		return goImageFallback(prepared)
-	}
-	width, height := prepared.Width(), prepared.Height()
-	if width <= 0 || height <= 0 {
-		return nil, core.NewError("to go image", "image has empty dimensions", nil)
-	}
-	pixels, err := prepared.WriteMemory()
-	if err != nil {
-		return nil, err
-	}
-	if len(pixels) < width*height*bands {
-		return nil, core.NewError("to go image", "pixel buffer is smaller than expected", nil)
-	}
-	switch bands {
-	case 1:
-		out := image.NewGray(image.Rect(0, 0, width, height))
-		copy(out.Pix, pixels[:width*height])
-		return out, nil
-	case 2:
-		out := image.NewNRGBA(image.Rect(0, 0, width, height))
-		for index := 0; index < width*height; index++ {
-			gray := pixels[index*2]
-			alpha := pixels[index*2+1]
-			offset := index * 4
-			out.Pix[offset] = gray
-			out.Pix[offset+1] = gray
-			out.Pix[offset+2] = gray
-			out.Pix[offset+3] = alpha
-		}
-		return out, nil
-	case 3:
-		out := image.NewRGBA(image.Rect(0, 0, width, height))
-		for index := 0; index < width*height; index++ {
-			sourceOffset := index * 3
-			targetOffset := index * 4
-			out.Pix[targetOffset] = pixels[sourceOffset]
-			out.Pix[targetOffset+1] = pixels[sourceOffset+1]
-			out.Pix[targetOffset+2] = pixels[sourceOffset+2]
-			out.Pix[targetOffset+3] = 255
-		}
-		return out, nil
-	default:
-		out := image.NewNRGBA(image.Rect(0, 0, width, height))
-		for y := 0; y < height; y++ {
-			copy(out.Pix[y*out.Stride:y*out.Stride+width*4], pixels[y*width*4:(y+1)*width*4])
-		}
-		return out, nil
-	}
+	return out, nil
 }

@@ -1,33 +1,31 @@
-// Package vips is a standalone Go wrapper around modern libvips (8.18+).
+// Package vips is a pure-Go image processing library inspired by libvips.
 //
-// It exposes a typed API for loading images from buffers, files, readers and
-// Go image.Image values; reading and writing metadata; running resize,
-// orientation, crop, effect, colour, compositing and text pipelines; and
-// encoding JPEG, PNG, WebP, TIFF, GIF, AVIF, HEIF, JXL, QOI, PPM and JPEG 2000
-// images. Handles expose geometry, colour, compositing, text and join
-// operations; Pipeline provides a fluent delayed-error chain; and helper
-// functions cover io.Reader/io.Writer and Go image.Image interop. All CGo
-// usage is isolated in internal/native; the public API has no dependency on
-// any application package.
+// It has no CGo, no libvips dependency and no external Go module
+// dependencies. It loads images from buffers, files, readers and Go
+// image.Image values; reads EXIF and metadata fields; runs resize,
+// orientation, crop, effect, colour, compositing, text and join pipelines;
+// and encodes JPEG, PNG, GIF, BMP, PPM/PGM/PBM/PAM, QOI and baseline TIFF.
+// Formats that are detected but not implemented (WebP, AVIF, HEIF, JXL,
+// JPEG 2000, PDF, SVG, ImageMagick) return ErrUnsupportedLoad or
+// ErrUnsupportedSave instead of crashing.
 //
-// The package is layered as core (domain model) <- native (CGo bridge) <-
-// engine (pipeline orchestration) <- vips (public facade). The repository root
-// contains no Go files; the import path is:
+// The package is layered as core (domain model) <- raster (pure-Go pixel
+// operations) <- codec (decode/encode/EXIF) <- engine (orchestration) <- vips
+// (public facade). The repository root contains no Go files; the import path
+// is:
 //
 //	import "github.com/IvanDec0/go-vips/vips"
 //
-// Input buffers passed to OpenBuffer are copied into native memory, so the
-// caller may reuse or mutate its slice immediately. Handles are safe to close
-// multiple times and release native resources through Close or a finalizer.
-// libvips itself is process-global; call Configure once at startup before
-// launching concurrent work.
+// Input buffers passed to OpenBuffer are decoded into Go-owned pixel buffers,
+// so the caller may reuse or mutate its slice immediately. Handles are safe to
+// close multiple times and release memory through Close or a finalizer.
 //
 // Typical one-shot usage:
 //
 //	out, err := vips.Transform(input, vips.Options{
 //		Width:   1280,
 //		Crop:    true,
-//		Type:    vips.FormatWebP,
+//		Type:    vips.FormatPNG,
 //		Quality: 82,
 //	})
 //
@@ -49,10 +47,8 @@
 //		Resize(320, 0).
 //		Blur(1.5).
 //		Modulate(1.1, 0.9, 10).
-//		Encode(vips.Options{Type: vips.FormatWebP, Quality: 80})
+//		Encode(vips.Options{Type: vips.FormatJPEG, Quality: 80})
 //
-// Optional operations (text rendering, compositing, extra codecs) depend on
-// how the linked libvips build was compiled. Probe them with
-// IsOperationSupported, IsLoadSupported, IsSaveSupported or TrySaveSupport
-// instead of assuming a codec exists.
+// Probe capabilities with IsLoadSupported, IsSaveSupported, TrySaveSupport and
+// IsOperationSupported instead of assuming a format or operation exists.
 package vips

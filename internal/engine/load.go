@@ -2,116 +2,59 @@ package engine
 
 import (
 	"io"
+	"os"
 	"strings"
 
+	"github.com/IvanDec0/go-vips/internal/codec"
 	"github.com/IvanDec0/go-vips/internal/core"
-	"github.com/IvanDec0/go-vips/internal/native"
 )
 
-func buildLoaderOptions(opts []core.LoadOption) core.LoadOptions {
-	var cfg core.LoadOptions
-	for _, opt := range opts {
-		if opt != nil {
-			opt(&cfg)
-		}
+func imageFromDecoded(decoded *codec.Decoded) *Image {
+	if decoded == nil || decoded.Image == nil {
+		return nil
 	}
-	return cfg
+	meta := decoded.Metadata
+	meta.Size = core.Size{Width: decoded.Image.Width, Height: decoded.Image.Height}
+	meta.Channels = decoded.Image.Bands
+	meta.Alpha = decoded.Image.HasAlpha()
+	fields := decoded.Fields
+	if fields == nil {
+		fields = map[string]codec.Field{}
+	}
+	return newImage(decoded.Image, meta.Format, decoded.Loader, meta, fields)
 }
 
-func loaderOptionString(cfg core.LoadOptions) string {
-	var parts []string
-	switch cfg.Access {
-	case core.AccessRandom:
-		parts = append(parts, "access=random")
-	case core.AccessSequential:
-		parts = append(parts, "access=sequential")
-	}
-	switch cfg.FailOn {
-	case core.FailOnNone:
-		parts = append(parts, "fail_on=none")
-	case core.FailOnTruncated:
-		parts = append(parts, "fail_on=truncated")
-	case core.FailOnError:
-		parts = append(parts, "fail_on=error")
-	case core.FailOnWarning:
-		parts = append(parts, "fail_on=warning")
-	}
-	if cfg.Shrink > 1 {
-		parts = append(parts, "shrink="+itoa(cfg.Shrink))
-	}
-	if cfg.Page > 0 {
-		parts = append(parts, "page="+itoa(cfg.Page-1))
-	}
-	if cfg.OptionString != "" {
-		parts = append(parts, cfg.OptionString)
-	}
-	return strings.Join(parts, ",")
-}
-
-func itoa(value int) string {
-	if value == 0 {
-		return "0"
-	}
-	negative := value < 0
-	if negative {
-		value = -value
-	}
-	var buf [20]byte
-	pos := len(buf)
-	for value > 0 {
-		pos--
-		buf[pos] = byte('0' + value%10)
-		value /= 10
-	}
-	if negative {
-		pos--
-		buf[pos] = '-'
-	}
-	return string(buf[pos:])
-}
-
-func detectLoaderName(data []byte) string {
-	return native.ForeignFindLoadBufferName(data)
-}
-
-// OpenBuffer loads an image from encoded bytes. The bytes are copied into
-// native memory so the caller may reuse or mutate the slice immediately.
+// OpenBuffer loads an image from encoded bytes. The bytes are decoded into a
+// pure-Go pixel buffer, so the caller may reuse or mutate its slice
+// immediately.
 func OpenBuffer(data []byte, options ...core.LoadOption) (*Image, error) {
 	if len(data) == 0 {
 		return nil, core.NewError("open buffer", "", core.ErrEmptyInput)
 	}
-	if err := ensureInit(); err != nil {
-		return nil, err
-	}
-	cfg := buildLoaderOptions(options)
-	optionString := loaderOptionString(cfg)
-	detected := core.DetectFormat(data)
-	loader := detectLoaderName(data)
-	if loader == "" && detected == core.FormatUnknown {
-		return nil, core.NewError("open buffer", "", core.ErrUnsupportedFormat)
-	}
-	nativeImg, err := native.OpenBufferCopy(data, optionString)
+	decoded, err := codec.Decode(data, options...)
 	if err != nil {
-		if detected != core.FormatUnknown && !IsLoadSupported(detected) {
-			return nil, core.NewError("open buffer", "no loader available for format "+detected.String(), core.ErrUnsupportedLoad)
-		}
 		return nil, err
 	}
-	loaderName := nativeImg.LoaderName()
-	if detected == core.FormatUnknown {
-		detected = core.FormatFromLoaderName(loaderName)
-		if detected == core.FormatUnknown {
-			detected = core.FormatFromLoaderName(loader)
-		}
+	img := imageFromDecoded(decoded)
+	if img == nil {
+		return nil, core.NewError("open buffer", "decoder returned no image", nil)
 	}
-	if loaderName == "" {
-		loaderName = loader
-	}
-	return newImage(nativeImg, detected, loaderName), nil
+	return img, nil
 }
 
-// OpenReader reads r into memory and opens it as an image. For lazy loading
-// from disk use OpenFile instead.
+// OpenFile reads and decodes an image file.
+func OpenFile(path string, options ...core.LoadOption) (*Image, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, core.NewError("open file", "path is empty", core.ErrInvalidOption)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, core.NewError("open file", err.Error(), nil)
+	}
+	return OpenBuffer(data, options...)
+}
+
+// OpenReader reads r into memory and opens it as an image.
 func OpenReader(r io.Reader, options ...core.LoadOption) (*Image, error) {
 	if r == nil {
 		return nil, core.NewError("open reader", "reader is nil", core.ErrInvalidOption)
@@ -121,29 +64,4 @@ func OpenReader(r io.Reader, options ...core.LoadOption) (*Image, error) {
 		return nil, core.NewError("open reader", "read input", err)
 	}
 	return OpenBuffer(data, options...)
-}
-
-// OpenFile loads the metadata and pixel pipeline from an image file. Loading
-// is lazy, matching libvips: the file is read when pixels are evaluated.
-func OpenFile(path string, options ...core.LoadOption) (*Image, error) {
-	if strings.TrimSpace(path) == "" {
-		return nil, core.NewError("open file", "path is empty", core.ErrInvalidOption)
-	}
-	if err := ensureInit(); err != nil {
-		return nil, err
-	}
-	cfg := buildLoaderOptions(options)
-	optionString := loaderOptionString(cfg)
-	nativeImg, err := native.OpenFile(path, optionString)
-	if err != nil {
-		return nil, err
-	}
-	loaderName := nativeImg.LoaderName()
-	format := core.FormatFromLoaderName(loaderName)
-	if format == core.FormatUnknown {
-		if detected, ok := core.FormatFromExtension(path); ok {
-			format = detected
-		}
-	}
-	return newImage(nativeImg, format, loaderName), nil
 }

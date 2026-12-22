@@ -45,8 +45,8 @@ func isBinaryPrefix(data []byte) bool {
 	return false
 }
 
-// DetectFormat sniffs the container format from magic bytes. It works without
-// initializing libvips and never inspects pixels.
+// DetectFormat sniffs the container format from magic bytes. It never inspects
+// pixels.
 func DetectFormat(data []byte) Format {
 	if len(data) == 0 {
 		return FormatUnknown

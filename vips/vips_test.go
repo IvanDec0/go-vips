@@ -81,10 +81,10 @@ func withTestEXIFOrientation(t *testing.T, data []byte, orientation int) []byte 
 
 func TestVersionInfo(t *testing.T) {
 	if Version() == "" {
-		t.Fatal("expected a libvips version string")
+		t.Fatal("expected an engine version string")
 	}
-	if MajorVersion() != 8 {
-		t.Fatalf("unexpected major version %d", MajorVersion())
+	if MajorVersion() != 0 || MinorVersion() != 0 || MicroVersion() != 0 {
+		t.Fatalf("unexpected pure-Go version numbers %d.%d.%d", MajorVersion(), MinorVersion(), MicroVersion())
 	}
 	if EffectiveConcurrency() <= 0 {
 		t.Fatalf("unexpected concurrency %d", EffectiveConcurrency())
@@ -151,17 +151,10 @@ func TestMetadata(t *testing.T) {
 
 func TestEncodeFormats(t *testing.T) {
 	src := encodeTestPNG(t, 24, 16, false)
-	formats := []Format{FormatJPEG, FormatPNG, FormatWebP, FormatTIFF, FormatGIF}
-	if IsSaveSupported(FormatAVIF) && TrySaveSupport(FormatAVIF) {
-		formats = append(formats, FormatAVIF)
-	}
-	if IsSaveSupported(FormatJXL) && TrySaveSupport(FormatJXL) {
-		formats = append(formats, FormatJXL)
-	}
-	if IsSaveSupported(FormatQOI) && TrySaveSupport(FormatQOI) {
-		formats = append(formats, FormatQOI)
-	}
-	for _, format := range formats {
+	for _, format := range AllFormats() {
+		if !IsSaveSupported(format) || !TrySaveSupport(format) {
+			continue
+		}
 		out, err := Convert(src, format)
 		if err != nil {
 			t.Fatalf("convert to %s: %v", format, err)

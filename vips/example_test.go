@@ -28,7 +28,7 @@ func examplePNG() []byte {
 func ExampleTransform() {
 	out, err := vips.Transform(examplePNG(), vips.Options{
 		Width:   80,
-		Type:    vips.FormatWebP,
+		Type:    vips.FormatJPEG,
 		Quality: 80,
 	})
 	if err != nil {
@@ -39,7 +39,7 @@ func ExampleTransform() {
 		log.Fatal(err)
 	}
 	fmt.Println(vips.DetectFormat(out), size.Width, size.Height)
-	// Output: webp 80 45
+	// Output: jpeg 80 45
 }
 
 func ExampleImage_Encode() {

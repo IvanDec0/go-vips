@@ -1,64 +1,30 @@
 package engine
 
 import (
+	"runtime"
 	"sync"
 	"sync/atomic"
 
 	"github.com/IvanDec0/go-vips/internal/core"
-	"github.com/IvanDec0/go-vips/internal/native"
 )
 
 var (
-	initOnce sync.Once
-	initErr  error
-
 	configMu      sync.RWMutex
 	currentConfig core.Config
 	maxDimension  atomic.Int64
 )
 
-func ensureInit() error {
-	initOnce.Do(func() {
-		if err := native.Init("go-vips"); err != nil {
-			initErr = err
-			return
-		}
-		configMu.RLock()
-		cfg := currentConfig
-		configMu.RUnlock()
-		applyConfig(cfg)
-	})
-	return initErr
-}
-
-func applyConfig(cfg core.Config) {
-	if cfg.Concurrency > 0 {
-		native.SetConcurrency(cfg.Concurrency)
-	}
-	if cfg.CacheMaxMem > 0 {
-		native.SetCacheMaxMem(cfg.CacheMaxMem)
-	}
-	if cfg.CacheMaxOps > 0 {
-		native.SetCacheMaxOps(cfg.CacheMaxOps)
-	}
-	native.SetCacheTrace(cfg.CacheTrace)
-	native.SetVectorEnabled(!cfg.DisableVector)
-	maxDimension.Store(int64(cfg.MaxDimension))
-}
-
-// Configure applies process-global libvips tuning. libvips is process-global,
-// so the last call wins; call it at startup before concurrent work begins.
+// Configure applies process-global tuning. The pure-Go engine uses the
+// concurrency value only as an informational setting; libvips cache settings
+// are accepted for API compatibility and retained in Configuration.
 func Configure(cfg core.Config) error {
 	if cfg.Concurrency < 0 || cfg.CacheMaxMem < 0 || cfg.CacheMaxOps < 0 || cfg.MaxDimension < 0 {
 		return core.NewError("configure", "", core.ErrInvalidOption)
 	}
-	if err := ensureInit(); err != nil {
-		return err
-	}
 	configMu.Lock()
 	currentConfig = cfg
 	configMu.Unlock()
-	applyConfig(cfg)
+	maxDimension.Store(int64(cfg.MaxDimension))
 	return nil
 }
 
@@ -69,21 +35,22 @@ func Configuration() core.Config {
 	return currentConfig
 }
 
-// DefaultConfig returns the zero configuration (libvips defaults, no output
-// dimension cap).
+// DefaultConfig returns the zero configuration.
 func DefaultConfig() core.Config { return core.Config{} }
 
-// EffectiveConcurrency reports libvips' current worker concurrency.
+// EffectiveConcurrency reports the configured worker concurrency, or the Go
+// scheduler's GOMAXPROCS when no explicit concurrency is configured.
 func EffectiveConcurrency() int {
-	if err := ensureInit(); err != nil {
-		return 0
+	configMu.RLock()
+	configured := currentConfig.Concurrency
+	configMu.RUnlock()
+	if configured > 0 {
+		return configured
 	}
-	return native.Concurrency()
+	return runtime.GOMAXPROCS(0)
 }
 
-// SetMaxDimension caps requested output/area dimensions. Zero disables the
-// library-side cap. It is equivalent to Configure(Config{MaxDimension: n}) for
-// callers that only change this setting.
+// SetMaxDimension caps requested output/area dimensions. Zero disables the cap.
 func SetMaxDimension(limit int) {
 	if limit < 0 {
 		limit = 0
@@ -94,50 +61,27 @@ func SetMaxDimension(limit int) {
 	configMu.Unlock()
 }
 
-func maxDimensionLimit() int {
-	return int(maxDimension.Load())
-}
+func maxDimensionLimit() int { return int(maxDimension.Load()) }
 
-// Version returns the linked libvips version string.
-func Version() string {
-	if err := ensureInit(); err != nil {
-		return ""
-	}
-	return native.VersionString()
-}
+// Version returns the pure-Go engine version string.
+func Version() string { return "go-vips 0.3.0 (pure Go)" }
 
-// MajorVersion returns the linked libvips major version.
-func MajorVersion() int {
-	if err := ensureInit(); err != nil {
-		return 0
-	}
-	return native.VersionMajor()
-}
+// MajorVersion returns 0 for the pure-Go engine; there is no libvips version.
+func MajorVersion() int { return 0 }
 
-// MinorVersion returns the linked libvips minor version.
-func MinorVersion() int {
-	if err := ensureInit(); err != nil {
-		return 0
-	}
-	return native.VersionMinor()
-}
+// MinorVersion returns 0 for the pure-Go engine.
+func MinorVersion() int { return 0 }
 
-// MicroVersion returns the linked libvips micro version.
-func MicroVersion() int {
-	if err := ensureInit(); err != nil {
-		return 0
-	}
-	return native.VersionMicro()
-}
+// MicroVersion returns 0 for the pure-Go engine.
+func MicroVersion() int { return 0 }
 
-// MemoryStats reports libvips tracked allocations.
+// MemoryStats reports Go heap statistics.
 func MemoryStats() core.MemoryInfo {
-	if err := ensureInit(); err != nil {
-		return core.MemoryInfo{}
-	}
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
 	return core.MemoryInfo{
-		Memory:          native.TrackedMem(),
-		MemoryHighwater: native.TrackedMemHighwater(),
-		Allocations:     native.TrackedAllocs(),
+		Memory:          int64(stats.Alloc),
+		MemoryHighwater: int64(stats.HeapSys),
+		Allocations:     int64(stats.Mallocs),
 	}
 }

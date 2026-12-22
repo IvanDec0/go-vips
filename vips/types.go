@@ -28,7 +28,7 @@ const (
 	FormatJP2     Format = core.FormatJP2
 )
 
-// Angle is a rotation angle in degrees. Multiples of 45 use libvips rotation.
+// Angle is a rotation angle in degrees. Multiples of 45 use exact rotation.
 type Angle = core.Angle
 
 const (
@@ -75,7 +75,7 @@ const (
 	DirectionVertical   Direction = core.DirectionVertical
 )
 
-// Interpretation maps libvips colour interpretations.
+// Interpretation maps colour interpretations.
 type Interpretation = core.Interpretation
 
 const (
@@ -111,7 +111,7 @@ const (
 	ExtendLast       Extend = core.ExtendLast
 )
 
-// AccessMode selects the libvips loader access pattern.
+// AccessMode selects the loader access pattern (compatibility setting).
 type AccessMode = core.AccessMode
 
 const (
@@ -120,7 +120,7 @@ const (
 	AccessSequential AccessMode = core.AccessSequential
 )
 
-// FailOn selects how strictly libvips reports truncated or corrupt input.
+// FailOn selects how strictly truncated or corrupt input is reported.
 type FailOn = core.FailOn
 
 const (
@@ -139,10 +139,10 @@ var (
 	ColorWhite = core.ColorWhite
 )
 
-// GaussianBlur controls libvips gaussblur.
+// GaussianBlur controls Gaussian blurring.
 type GaussianBlur = core.GaussianBlur
 
-// Sharpen controls libvips sharpen.
+// Sharpen controls sharpening.
 type Sharpen = core.Sharpen
 
 // Align selects horizontal text alignment.
@@ -286,13 +286,13 @@ type Size = core.Size
 // ImageMetadata is the header metadata of an image.
 type ImageMetadata = core.ImageMetadata
 
-// EXIF contains the common EXIF fields exposed by libvips.
+// EXIF contains the common EXIF fields parsed from the image.
 type EXIF = core.EXIF
 
-// MemoryInfo reflects libvips tracked allocations.
+// MemoryInfo reports memory usage statistics.
 type MemoryInfo = core.MemoryInfo
 
-// Config controls libvips process-global tuning.
+// Config controls process-global engine tuning.
 type Config = core.Config
 
 // LoadOptions tunes how a buffer/file is loaded. Use the With* helpers.

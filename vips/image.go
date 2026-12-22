@@ -8,9 +8,9 @@ import (
 	"github.com/IvanDec0/go-vips/internal/engine"
 )
 
-// Image is a handle to a libvips image pipeline. It is safe for concurrent
-// reads and encodes; Close is idempotent and a finalizer releases leaked
-// handles.
+// Image is a handle to a decoded image buffer and metadata. It is safe for
+// concurrent reads and encodes; Close is idempotent and a finalizer releases
+// leaked handles.
 type Image struct {
 	inner *engine.Image
 }
@@ -32,8 +32,7 @@ func OpenBuffer(data []byte, options ...LoadOption) (*Image, error) {
 	return wrapImage(img), nil
 }
 
-// OpenFile loads the metadata and pixel pipeline from an image file. Loading
-// is lazy, matching libvips: the file is read when pixels are evaluated.
+// OpenFile reads and decodes an image file into memory.
 func OpenFile(path string, options ...LoadOption) (*Image, error) {
 	img, err := engine.OpenFile(path, options...)
 	if err != nil {
@@ -52,7 +51,7 @@ func OpenReader(r io.Reader, options ...LoadOption) (*Image, error) {
 	return wrapImage(img), nil
 }
 
-// OpenGoImage converts a Go image.Image into a libvips image. PNG is the
+// OpenGoImage converts a Go image.Image into an engine image. PNG is the
 // default output format when encoding without an explicit Options.Type.
 func OpenGoImage(source image.Image) (*Image, error) {
 	img, err := engine.OpenGoImage(source)
@@ -86,7 +85,7 @@ func (i *Image) Format() Format {
 	return i.inner.Format()
 }
 
-// Loader returns the libvips loader operation that accepted the input.
+// Loader returns the loader name that accepted the input.
 func (i *Image) Loader() string {
 	if i == nil || i.inner == nil {
 		return ""
@@ -160,7 +159,7 @@ func (i *Image) SaveFile(path string, opts Options) error {
 	return i.inner.SaveFile(path, toCoreOptions(opts))
 }
 
-// Thumbnail runs libvips' thumbnail pipeline over the open image.
+// Thumbnail runs the thumbnail pipeline over the open image.
 func (i *Image) Thumbnail(width, height int, opts Options) ([]byte, error) {
 	if i == nil || i.inner == nil {
 		return nil, i.closedError("thumbnail")
@@ -225,8 +224,8 @@ func (i *Image) Sharpen(sharpen Sharpen) (*Image, error) {
 	return i.Transform(Options{Sharpen: sharpen})
 }
 
-// SmartCrop crops the image to width x height using libvips attention
-// heuristics.
+// SmartCrop crops the image to width x height using a gradient-energy
+// saliency map.
 func (i *Image) SmartCrop(width, height int) (*Image, error) {
 	if i == nil || i.inner == nil {
 		return nil, i.closedError("smartcrop")
@@ -374,7 +373,7 @@ func (i *Image) Orientation() int {
 	return i.inner.Orientation()
 }
 
-// Interpretation returns the libvips interpretation of the image.
+// Interpretation returns the colour interpretation of the image.
 func (i *Image) Interpretation() (Interpretation, error) {
 	if i == nil || i.inner == nil {
 		return InterpretationError, i.closedError("interpretation")
@@ -382,8 +381,8 @@ func (i *Image) Interpretation() (Interpretation, error) {
 	return i.inner.Interpretation()
 }
 
-// ColourspaceSupported reports whether libvips can convert the image's colour
-// space to another interpretation.
+// ColourspaceSupported reports whether the engine can convert the image's
+// colour space to another interpretation.
 func (i *Image) ColourspaceSupported() (bool, error) {
 	if i == nil || i.inner == nil {
 		return false, i.closedError("colourspace support")

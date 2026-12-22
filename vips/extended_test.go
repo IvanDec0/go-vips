@@ -79,11 +79,11 @@ func TestReaderWriterAndFileHelpers(t *testing.T) {
 	if DetectFormat(encoded.Bytes()) != FormatPNG {
 		t.Fatalf("EncodeTo format = %s", DetectFormat(encoded.Bytes()))
 	}
-	outputPath := filepath.Join(dir, "output.webp")
-	if err := img.SaveFile(outputPath, Options{Type: FormatWebP, Quality: 70}); err != nil {
+	outputPath := filepath.Join(dir, "output.png")
+	if err := img.SaveFile(outputPath, Options{Type: FormatPNG}); err != nil {
 		t.Fatalf("SaveFile: %v", err)
 	}
-	if data, err := os.ReadFile(outputPath); err != nil || DetectFormat(data) != FormatWebP {
+	if data, err := os.ReadFile(outputPath); err != nil || DetectFormat(data) != FormatPNG {
 		t.Fatalf("SaveFile err=%v format=%s", err, DetectFormat(data))
 	}
 	if _, err := OpenReader(nil); !errors.Is(err, ErrInvalidOption) {
@@ -280,7 +280,7 @@ func TestCompositeJoinAndText(t *testing.T) {
 	}
 	stacked.Close()
 	if !IsOperationSupported("text") {
-		t.Skip("libvips text operation is unavailable")
+		t.Skip("text operation is unavailable")
 	}
 	text, err := TextImage("Hi", TextOptions{Font: "sans 24", DPI: 72, Color: ColorWhite})
 	if err != nil {
@@ -527,7 +527,7 @@ func TestHandleGeometryHelpersAndPipelineSmartCrop(t *testing.T) {
 
 func TestTextImageColorAndAlpha(t *testing.T) {
 	if !IsOperationSupported("text") {
-		t.Skip("libvips text operation is unavailable")
+		t.Skip("text operation is unavailable")
 	}
 	text, err := TextImage("A", TextOptions{Font: "sans Bold 48", DPI: 72, Color: Color{R: 255, G: 0, B: 0}})
 	if err != nil {
@@ -596,4 +596,153 @@ func TestExtendedInterpretationMetadata(t *testing.T) {
 	if BlendOver != 0 {
 		t.Fatalf("BlendOver must be the zero value, got %d", BlendOver)
 	}
+}
+
+func TestPureGoCodecRoundTripsAndEdgeCases(t *testing.T) {
+	// Binary PPM whose first raster byte is whitespace must not be truncated.
+	ppmData := append([]byte("P5\n1 1\n255\n"), 10)
+	ppmImage, err := OpenBuffer(ppmData)
+	if err != nil {
+		t.Fatalf("open P5 with whitespace pixel: %v", err)
+	}
+	pixel, err := ppmImage.ToGoImage()
+	if err != nil {
+		t.Fatalf("P5 ToGoImage: %v", err)
+	}
+	if r, _, _, _ := pixel.At(0, 0).RGBA(); r>>8 != 10 {
+		t.Fatalf("P5 pixel = %d, want 10", r>>8)
+	}
+	ppmImage.Close()
+
+	// Exact pixel round-trips for the pure-Go lossless codecs.
+	source := image.NewNRGBA(image.Rect(0, 0, 4, 3))
+	for y := 0; y < 3; y++ {
+		for x := 0; x < 4; x++ {
+			source.SetNRGBA(x, y, color.NRGBA{R: uint8(20 + x*40), G: uint8(30 + y*60), B: 140, A: uint8(100 + x*30)})
+		}
+	}
+	var buffer bytes.Buffer
+	if err := png.Encode(&buffer, source); err != nil {
+		t.Fatalf("encode source: %v", err)
+	}
+	for _, format := range []Format{FormatPNG, FormatBMP, FormatPPM, FormatQOI, FormatTIFF} {
+		if !IsSaveSupported(format) || !TrySaveSupport(format) {
+			t.Logf("skipping unsupported format %s", format)
+			continue
+		}
+		encoded, err := Transform(buffer.Bytes(), Options{Type: format})
+		if err != nil {
+			t.Fatalf("encode %s: %v", format, err)
+		}
+		img, err := OpenBuffer(encoded)
+		if err != nil {
+			t.Fatalf("decode %s: %v", format, err)
+		}
+		back, err := img.ToGoImage()
+		if err != nil {
+			img.Close()
+			t.Fatalf("ToGoImage %s: %v", format, err)
+		}
+		got := color.NRGBAModel.Convert(back.At(2, 1)).(color.NRGBA)
+		want := source.NRGBAAt(2, 1)
+		if got != want {
+			img.Close()
+			t.Fatalf("%s pixel = %+v, want %+v", format, got, want)
+		}
+		img.Close()
+	}
+
+	// Grayscale round-trip through TIFF keeps a single band.
+	gray := image.NewGray(image.Rect(0, 0, 3, 2))
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 3; x++ {
+			gray.SetGray(x, y, color.Gray{Y: uint8(40 + x*50 + y*20)})
+		}
+	}
+	var grayBuffer bytes.Buffer
+	if err := png.Encode(&grayBuffer, gray); err != nil {
+		t.Fatalf("encode gray png: %v", err)
+	}
+	tiffData, err := Transform(grayBuffer.Bytes(), Options{Type: FormatTIFF})
+	if err != nil {
+		t.Fatalf("encode gray tiff: %v", err)
+	}
+	grayTIFF, err := OpenBuffer(tiffData)
+	if err != nil {
+		t.Fatalf("decode gray tiff: %v", err)
+	}
+	if grayTIFF.Bands() != 1 {
+		t.Fatalf("gray TIFF bands = %d, want 1", grayTIFF.Bands())
+	}
+	grayTIFF.Close()
+	for _, format := range []Format{FormatBMP, FormatPPM, FormatQOI, FormatJPEG} {
+		if !IsSaveSupported(format) || !TrySaveSupport(format) {
+			continue
+		}
+		if _, err := Transform(grayBuffer.Bytes(), Options{Type: format}); err != nil {
+			t.Fatalf("encode grayscale %s: %v", format, err)
+		}
+	}
+}
+
+func TestCompositeBlendModesAndGrayscaleJoin(t *testing.T) {
+	baseData := solidPNG(t, 16, 16, color.NRGBA{R: 200, G: 60, B: 40, A: 255})
+	overlayData := solidPNG(t, 8, 8, color.NRGBA{R: 40, G: 120, B: 220, A: 180})
+	base, err := OpenBuffer(baseData)
+	if err != nil {
+		t.Fatalf("open base: %v", err)
+	}
+	defer base.Close()
+	overlay, err := OpenBuffer(overlayData)
+	if err != nil {
+		t.Fatalf("open overlay: %v", err)
+	}
+	defer overlay.Close()
+	for mode := BlendOver; mode <= BlendLuminosity; mode++ {
+		out, err := base.Composite(overlay, 4, 4, CompositeOptions{BlendMode: mode})
+		if err != nil {
+			t.Fatalf("blend mode %d: %v", mode, err)
+		}
+		if out.Size() != base.Size() {
+			t.Fatalf("blend mode %d size = %+v", mode, out.Size())
+		}
+		if _, err := out.Encode(Options{Type: FormatPNG}); err != nil {
+			out.Close()
+			t.Fatalf("encode blend mode %d: %v", mode, err)
+		}
+		out.Close()
+	}
+	if _, err := base.Composite(overlay, 0, 0, CompositeOptions{BlendMode: BlendMode(999)}); !errors.Is(err, ErrInvalidOption) {
+		t.Fatalf("invalid blend mode error = %v", err)
+	}
+
+	// Build a real grayscale image and join it with an RGB image.
+	grayCanvas := image.NewGray(image.Rect(0, 0, 10, 6))
+	for y := 0; y < 6; y++ {
+		for x := 0; x < 10; x++ {
+			grayCanvas.SetGray(x, y, color.Gray{Y: uint8(x * 20)})
+		}
+	}
+	var grayBuffer bytes.Buffer
+	if err := png.Encode(&grayBuffer, grayCanvas); err != nil {
+		t.Fatalf("encode gray: %v", err)
+	}
+	grayImage, err := OpenBuffer(grayBuffer.Bytes())
+	if err != nil {
+		t.Fatalf("open gray: %v", err)
+	}
+	defer grayImage.Close()
+	colorImage, err := OpenBuffer(solidPNG(t, 10, 6, color.NRGBA{R: 10, G: 20, B: 30, A: 255}))
+	if err != nil {
+		t.Fatalf("open color: %v", err)
+	}
+	defer colorImage.Close()
+	joined, err := grayImage.Join(colorImage, JoinOptions{Direction: DirectionHorizontal, Expand: true})
+	if err != nil {
+		t.Fatalf("grayscale join: %v", err)
+	}
+	if joined.Size() != (Size{Width: 20, Height: 6}) {
+		t.Fatalf("grayscale join size = %+v", joined.Size())
+	}
+	joined.Close()
 }
