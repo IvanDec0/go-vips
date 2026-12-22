@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"io"
 	"strings"
 
 	"github.com/IvanDec0/go-vips/internal/core"
@@ -107,6 +108,19 @@ func OpenBuffer(data []byte, options ...core.LoadOption) (*Image, error) {
 		loaderName = loader
 	}
 	return newImage(nativeImg, detected, loaderName), nil
+}
+
+// OpenReader reads r into memory and opens it as an image. For lazy loading
+// from disk use OpenFile instead.
+func OpenReader(r io.Reader, options ...core.LoadOption) (*Image, error) {
+	if r == nil {
+		return nil, core.NewError("open reader", "reader is nil", core.ErrInvalidOption)
+	}
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, core.NewError("open reader", "read input", err)
+	}
+	return OpenBuffer(data, options...)
 }
 
 // OpenFile loads the metadata and pixel pipeline from an image file. Loading

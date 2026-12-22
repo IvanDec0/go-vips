@@ -4,14 +4,15 @@ import "errors"
 
 // Sentinel errors returned by the library. Use errors.Is to test them.
 var (
-	ErrClosed            = errors.New("vips: image is closed")
-	ErrEmptyInput        = errors.New("vips: empty input")
-	ErrUnsupportedFormat = errors.New("vips: unsupported format")
-	ErrUnsupportedSave   = errors.New("vips: format cannot be saved by this libvips build")
-	ErrUnsupportedLoad   = errors.New("vips: format cannot be loaded by this libvips build")
-	ErrInvalidOption     = errors.New("vips: invalid option")
-	ErrDimensionTooLarge = errors.New("vips: requested dimension exceeds configured maximum")
-	ErrCGORequired       = errors.New("vips: libvips support requires cgo")
+	ErrClosed               = errors.New("vips: image is closed")
+	ErrEmptyInput           = errors.New("vips: empty input")
+	ErrUnsupportedFormat    = errors.New("vips: unsupported format")
+	ErrUnsupportedSave      = errors.New("vips: format cannot be saved by this libvips build")
+	ErrUnsupportedLoad      = errors.New("vips: format cannot be loaded by this libvips build")
+	ErrInvalidOption        = errors.New("vips: invalid option")
+	ErrDimensionTooLarge    = errors.New("vips: requested dimension exceeds configured maximum")
+	ErrCGORequired          = errors.New("vips: libvips support requires cgo")
+	ErrUnsupportedOperation = errors.New("vips: operation is not available in this libvips build")
 )
 
 // Error wraps an operation failure with the operation name and optional cause.

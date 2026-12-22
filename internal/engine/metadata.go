@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"io"
 	"strconv"
 	"strings"
 
@@ -99,6 +100,16 @@ func interpretationFromNative(value int) core.Interpretation {
 		return core.InterpretationLAB
 	case "xyz":
 		return core.InterpretationXYZ
+	case "histogram":
+		return core.InterpretationHistogram
+	case "lch":
+		return core.InterpretationLCH
+	case "hsv":
+		return core.InterpretationHSV
+	case "oklab":
+		return core.InterpretationOKLAB
+	case "oklch":
+		return core.InterpretationOKLCH
 	default:
 		return core.InterpretationError
 	}
@@ -303,6 +314,56 @@ func (i *Image) HasProfile() bool {
 	return img.HasProfile()
 }
 
+// Bands returns the number of bands in the image.
+func (i *Image) Bands() int {
+	img := i.peek()
+	if img == nil {
+		return 0
+	}
+	defer img.Unref()
+	return img.Bands()
+}
+
+// Pages returns the page count metadata.
+func (i *Image) Pages() int {
+	img := i.peek()
+	if img == nil {
+		return 0
+	}
+	defer img.Unref()
+	return img.Pages()
+}
+
+// PageHeight returns the page height metadata.
+func (i *Image) PageHeight() int {
+	img := i.peek()
+	if img == nil {
+		return 0
+	}
+	defer img.Unref()
+	return img.PageHeight()
+}
+
+// DensityX returns the horizontal resolution metadata.
+func (i *Image) DensityX() float64 {
+	img := i.peek()
+	if img == nil {
+		return 0
+	}
+	defer img.Unref()
+	return img.DensityX()
+}
+
+// DensityY returns the vertical resolution metadata.
+func (i *Image) DensityY() float64 {
+	img := i.peek()
+	if img == nil {
+		return 0
+	}
+	defer img.Unref()
+	return img.DensityY()
+}
+
 // ReadMetadata reads header metadata from encoded bytes without decoding the
 // pixel data.
 func ReadMetadata(data []byte, options ...core.LoadOption) (core.ImageMetadata, error) {
@@ -312,6 +373,25 @@ func ReadMetadata(data []byte, options ...core.LoadOption) (core.ImageMetadata, 
 	}
 	defer img.Close()
 	return img.Metadata()
+}
+
+// ReadMetadataReader reads header metadata from an io.Reader.
+func ReadMetadataReader(r io.Reader, options ...core.LoadOption) (core.ImageMetadata, error) {
+	img, err := OpenReader(r, options...)
+	if err != nil {
+		return core.ImageMetadata{}, err
+	}
+	defer img.Close()
+	return img.Metadata()
+}
+
+// ReadSizeReader reads the stored pixel dimensions from an io.Reader.
+func ReadSizeReader(r io.Reader, options ...core.LoadOption) (core.Size, error) {
+	meta, err := ReadMetadataReader(r, options...)
+	if err != nil {
+		return core.Size{}, err
+	}
+	return meta.Size, nil
 }
 
 // ReadSize reads the stored pixel dimensions from encoded bytes.

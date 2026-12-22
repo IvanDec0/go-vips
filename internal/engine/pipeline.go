@@ -56,6 +56,12 @@ func validateOptions(o core.Options) error {
 	if o.RotateDegrees < -360 || o.RotateDegrees > 360 {
 		return core.NewError("validate options", "rotate degrees must be between -360 and 360", core.ErrInvalidOption)
 	}
+	if o.Median < 0 {
+		return core.NewError("validate options", "median size cannot be negative", core.ErrInvalidOption)
+	}
+	if o.Modulate != nil && (o.Modulate.Brightness < 0 || o.Modulate.Saturation < 0) {
+		return core.NewError("validate options", "modulate brightness and saturation cannot be negative", core.ErrInvalidOption)
+	}
 	if o.Rotate != 0 {
 		normalized := int(o.Rotate) % 360
 		if normalized < 0 {
@@ -322,8 +328,12 @@ func opGaussBlur(p *nativePipeline, blur core.GaussianBlur) error {
 	if blur.Sigma <= 0 && blur.MinAmpl <= 0 {
 		return nil
 	}
+	minAmpl := blur.MinAmpl
+	if minAmpl <= 0 {
+		minAmpl = 0.2
+	}
 	return p.step(func(img *native.Image) (*native.Image, error) {
-		return img.GaussBlur(blur.Sigma, blur.MinAmpl)
+		return img.GaussBlur(blur.Sigma, minAmpl)
 	})
 }
 
@@ -373,6 +383,33 @@ func opNormalize(p *nativePipeline) error {
 	return p.step(func(img *native.Image) (*native.Image, error) {
 		return img.HistNorm()
 	})
+}
+
+func opEqualize(p *nativePipeline) error {
+	return p.step(func(img *native.Image) (*native.Image, error) {
+		return img.HistEqual()
+	})
+}
+
+func opMedian(p *nativePipeline, size int) error {
+	if size <= 0 {
+		return nil
+	}
+	return p.step(func(img *native.Image) (*native.Image, error) {
+		return img.Median(size)
+	})
+}
+
+func opModulate(p *nativePipeline, modulate core.Modulate) error {
+	if modulate.Brightness == 1 && modulate.Saturation == 1 && modulate.Hue == 0 {
+		return nil
+	}
+	next, err := applyModulate(p.img, modulate.Brightness, modulate.Saturation, modulate.Hue)
+	if err != nil {
+		return err
+	}
+	p.replace(next)
+	return nil
 }
 
 func shrinkOnLoad(source *native.Image, factor float64, shrink int) (*native.Image, float64, error) {
@@ -645,6 +682,21 @@ func transformPipeline(source *native.Image, format core.Format, opts core.Optio
 	}
 	if o.Normalize {
 		if err := opNormalize(p); err != nil {
+			return fail(err)
+		}
+	}
+	if o.Equalize {
+		if err := opEqualize(p); err != nil {
+			return fail(err)
+		}
+	}
+	if o.Median > 0 {
+		if err := opMedian(p, o.Median); err != nil {
+			return fail(err)
+		}
+	}
+	if o.Modulate != nil {
+		if err := opModulate(p, *o.Modulate); err != nil {
 			return fail(err)
 		}
 	}

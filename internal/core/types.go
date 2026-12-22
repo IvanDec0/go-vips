@@ -23,6 +23,8 @@ const (
 	FormatQOI
 	FormatBMP
 	FormatMagick
+	FormatPPM
+	FormatJP2
 )
 
 var formatNames = map[Format]string{
@@ -40,6 +42,8 @@ var formatNames = map[Format]string{
 	FormatQOI:     "qoi",
 	FormatBMP:     "bmp",
 	FormatMagick:  "magick",
+	FormatPPM:     "ppm",
+	FormatJP2:     "jp2",
 }
 
 var formatExtensions = map[Format]string{
@@ -56,6 +60,8 @@ var formatExtensions = map[Format]string{
 	FormatQOI:    "qoi",
 	FormatBMP:    "bmp",
 	FormatMagick: "",
+	FormatPPM:    "ppm",
+	FormatJP2:    "jp2",
 }
 
 var formatMIMEs = map[Format]string{
@@ -71,6 +77,8 @@ var formatMIMEs = map[Format]string{
 	FormatJXL:  "image/jxl",
 	FormatQOI:  "image/qoi",
 	FormatBMP:  "image/bmp",
+	FormatPPM:  "image/x-portable-pixmap",
+	FormatJP2:  "image/jp2",
 }
 
 func (f Format) String() string {
@@ -120,6 +128,10 @@ func ParseFormat(name string) (Format, bool) {
 		return FormatBMP, true
 	case "magick", "miff":
 		return FormatMagick, true
+	case "ppm", "pgm", "pbm", "pnm", "pfm":
+		return FormatPPM, true
+	case "jp2", "j2k", "j2c", "jpc", "jpt", "jpeg2000":
+		return FormatJP2, true
 	default:
 		return FormatUnknown, false
 	}
@@ -130,7 +142,7 @@ func AllFormats() []Format {
 	return []Format{
 		FormatJPEG, FormatPNG, FormatWebP, FormatTIFF, FormatGIF,
 		FormatPDF, FormatSVG, FormatHEIF, FormatAVIF, FormatJXL,
-		FormatQOI, FormatBMP, FormatMagick,
+		FormatQOI, FormatBMP, FormatMagick, FormatPPM, FormatJP2,
 	}
 }
 
@@ -216,6 +228,11 @@ const (
 	InterpretationScRGB
 	InterpretationLAB
 	InterpretationXYZ
+	InterpretationHistogram
+	InterpretationLCH
+	InterpretationHSV
+	InterpretationOKLAB
+	InterpretationOKLCH
 )
 
 var interpretationNames = map[Interpretation]string{
@@ -230,6 +247,11 @@ var interpretationNames = map[Interpretation]string{
 	InterpretationScRGB:     "scrgb",
 	InterpretationLAB:       "lab",
 	InterpretationXYZ:       "xyz",
+	InterpretationHistogram: "histogram",
+	InterpretationLCH:       "lch",
+	InterpretationHSV:       "hsv",
+	InterpretationOKLAB:     "oklab",
+	InterpretationOKLCH:     "oklch",
 }
 
 func (i Interpretation) String() string {
@@ -281,6 +303,104 @@ type Sharpen struct {
 	M2     float64
 }
 
+// Align selects horizontal text alignment.
+type Align int
+
+const (
+	AlignLow Align = iota
+	AlignCentre
+	AlignHigh
+)
+
+// TextWrap controls how text lines wrap when a width is set.
+type TextWrap int
+
+const (
+	TextWrapWord TextWrap = iota
+	TextWrapChar
+	TextWrapWordChar
+	TextWrapNone
+)
+
+// BlendMode selects a Porter-Duff/compositing blend mode.
+type BlendMode int
+
+const (
+	// BlendOver is the zero value so a zero CompositeOptions composites the
+	// overlay over the base.
+	BlendOver BlendMode = iota
+	BlendClear
+	BlendSource
+	BlendIn
+	BlendOut
+	BlendAtop
+	BlendDest
+	BlendDestOver
+	BlendDestIn
+	BlendDestOut
+	BlendDestAtop
+	BlendXor
+	BlendAdd
+	BlendSaturate
+	BlendMultiply
+	BlendScreen
+	BlendOverlay
+	BlendDarken
+	BlendLighten
+	BlendColourDodge
+	BlendColourBurn
+	BlendHardLight
+	BlendSoftLight
+	BlendDifference
+	BlendExclusion
+	BlendHue
+	BlendSaturation
+	BlendColour
+	BlendLuminosity
+)
+
+// CompositeOptions controls how an overlay image is composited over a base.
+// Opacity is the overlay alpha multiplier; zero selects 1.0 (opaque).
+type CompositeOptions struct {
+	BlendMode BlendMode
+	Opacity   float64
+}
+
+// TextOptions controls text image generation. Font is a Pango font
+// description such as "sans 24" or "DejaVu Sans Bold 18"; an empty Font uses
+// "sans 16". DPI zero uses 72. Color defaults to black when zero.
+type TextOptions struct {
+	Font    string
+	Width   int
+	Height  int
+	DPI     int
+	Spacing int
+	Align   Align
+	Justify bool
+	Wrap    TextWrap
+	Color   Color
+}
+
+// JoinOptions controls joining two images side by side or stacked.
+type JoinOptions struct {
+	Direction  Direction
+	Shim       int
+	Align      Align
+	Expand     bool
+	Background *Color
+}
+
+// Modulate adjusts brightness, saturation and hue in the LCh colour space.
+// Brightness and saturation are multipliers (1.0 leaves the image unchanged);
+// hue is an angle shift in degrees. Zero brightness produces black and zero
+// saturation produces grayscale; use a nil *Modulate in Options to skip the
+// operation.
+type Modulate struct {
+	Brightness float64
+	Saturation float64
+	Hue        float64
+}
+
 // Options controls decoding-independent transformations and encoding. Fields
 // are grouped by concern; zero values select the documented defaults (quality
 // 75, compression 6, sRGB output, input format retained).
@@ -327,6 +447,9 @@ type Options struct {
 	Contrast     float64
 	Invert       bool
 	Normalize    bool
+	Equalize     bool
+	Median       int
+	Modulate     *Modulate
 
 	// Encoding.
 	Type        Format

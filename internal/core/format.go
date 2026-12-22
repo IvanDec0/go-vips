@@ -76,6 +76,13 @@ func DetectFormat(data []byte) Format {
 	if len(data) >= 14 && data[0] == 'B' && data[1] == 'M' {
 		return FormatBMP
 	}
+	if len(data) >= 3 && data[0] == 'P' && data[1] >= '1' && data[1] <= '7' &&
+		(data[2] == ' ' || data[2] == '\n' || data[2] == '\r' || data[2] == '\t') {
+		return FormatPPM
+	}
+	if len(data) >= 12 && bytes.Equal(data[:12], []byte{0x00, 0x00, 0x00, 0x0C, 0x6A, 0x50, 0x20, 0x20, 0x0D, 0x0A, 0x87, 0x0A}) {
+		return FormatJP2
+	}
 	if len(data) >= 2 && data[0] == 0xFF && data[1] == 0x0A {
 		return FormatJXL
 	}
@@ -162,6 +169,10 @@ func FormatFromLoaderName(name string) Format {
 		return FormatQOI
 	case strings.HasPrefix(name, "magickload"):
 		return FormatMagick
+	case strings.HasPrefix(name, "ppmload"):
+		return FormatPPM
+	case strings.HasPrefix(name, "jp2kload"):
+		return FormatJP2
 	default:
 		return FormatUnknown
 	}
@@ -198,6 +209,10 @@ func FormatFromExtension(value string) (Format, bool) {
 		return FormatQOI, true
 	case "bmp", "dib":
 		return FormatBMP, true
+	case "ppm", "pgm", "pbm", "pnm", "pfm":
+		return FormatPPM, true
+	case "jp2", "j2k", "j2c", "jpc", "jpt":
+		return FormatJP2, true
 	default:
 		return FormatUnknown, false
 	}

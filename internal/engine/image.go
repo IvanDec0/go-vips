@@ -118,10 +118,15 @@ func (i *Image) Size() core.Size {
 	return core.Size{Width: i.Width(), Height: i.Height()}
 }
 
-// Clone returns a shallow copy of the image pipeline handle (cheap; the
-// underlying pixels are shared and evaluated lazily).
+// Clone returns a shallow copy of the image pipeline handle. The copy shares
+// the pixel pipeline (evaluated lazily) but has independent metadata.
 func (i *Image) Clone() (*Image, error) {
-	img, err := i.native("clone")
+	source, err := i.native("clone")
+	if err != nil {
+		return nil, err
+	}
+	defer source.Unref()
+	img, err := source.Copy()
 	if err != nil {
 		return nil, err
 	}

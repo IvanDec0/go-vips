@@ -10,6 +10,7 @@
 #include <vips/header.h>
 #include <vips/histogram.h>
 #include <vips/memory.h>
+#include <vips/morphology.h>
 #include <vips/operation.h>
 #include <vips/resample.h>
 #include <vips/vector.h>
@@ -436,12 +437,78 @@ int vipsx_linear1(VipsImage *in, VipsImage **out, double a, double b) {
 	return vips_linear1(in, out, a, b, NULL);
 }
 
+int vipsx_linear(VipsImage *in, VipsImage **out, const double *a, const double *b, int n) {
+	if (a == NULL || b == NULL || n <= 0) {
+		vips_error("vipsx", "linear requires positive coefficient arrays");
+		return -1;
+	}
+	return vips_linear(in, out, a, b, n, NULL);
+}
+
 int vipsx_invert(VipsImage *in, VipsImage **out) {
 	return vips_invert(in, out, NULL);
 }
 
 int vipsx_hist_norm(VipsImage *in, VipsImage **out) {
 	return vips_hist_norm(in, out, NULL);
+}
+
+int vipsx_hist_equal(VipsImage *in, VipsImage **out) {
+	return vips_hist_equal(in, out, NULL);
+}
+
+int vipsx_median(VipsImage *in, VipsImage **out, int size) {
+	if (size <= 0) {
+		vips_error("vipsx", "median window size must be positive");
+		return -1;
+	}
+	return vips_median(in, out, size, NULL);
+}
+
+int vipsx_addalpha(VipsImage *in, VipsImage **out) {
+	return vips_addalpha(in, out, NULL);
+}
+
+int vipsx_composite2(VipsImage *base, VipsImage *overlay, VipsImage **out, int x, int y, int mode) {
+	return vips_composite2(base, overlay, out, (VipsBlendMode) mode,
+		"x", x,
+		"y", y,
+		NULL);
+}
+
+int vipsx_join(VipsImage *in1, VipsImage *in2, VipsImage **out, int direction,
+	int expand, int shim, int align, double r, double g, double b, int alpha) {
+	VipsArrayDouble *bg = new_background_array(r, g, b, alpha);
+	if (bg == NULL) return -1;
+	int result = vips_join(in1, in2, out, (VipsDirection) direction,
+		"expand", expand ? TRUE : FALSE,
+		"shim", shim,
+		"align", (VipsAlign) align,
+		"background", bg,
+		NULL);
+	vips_area_unref(VIPS_AREA(bg));
+	return result;
+}
+
+int vipsx_text(VipsImage **out, const char *text, const char *font,
+	int width, int height, int align, int justify, int dpi, int spacing, int rgba, int wrap) {
+	if (text == NULL) {
+		vips_error("vipsx", "text is NULL");
+		return -1;
+	}
+	const char *fontName = non_empty(font);
+	if (fontName == NULL) fontName = "sans 16";
+	return vips_text(out, text,
+		"font", fontName,
+		"width", width,
+		"height", height,
+		"align", (VipsAlign) align,
+		"justify", justify ? TRUE : FALSE,
+		"dpi", dpi,
+		"spacing", spacing,
+		"rgba", rgba ? TRUE : FALSE,
+		"wrap", (VipsTextWrap) wrap,
+		NULL);
 }
 
 int vipsx_colourspace(VipsImage *in, VipsImage **out, int interpretation) {
@@ -573,6 +640,38 @@ int vipsx_image_remove_field(VipsImage *in, const char *name) {
 int vipsx_image_get_int(VipsImage *in, const char *name, int *out) {
 	if (in == NULL || name == NULL || out == NULL) return -1;
 	return vips_image_get_int(in, name, out);
+}
+
+char **vipsx_image_get_fields(VipsImage *in) {
+	if (in == NULL) return NULL;
+	return vips_image_get_fields(in);
+}
+
+void vipsx_free_string_array(char **fields) {
+	if (fields != NULL) g_strfreev(fields);
+}
+
+void vipsx_image_set_string(VipsImage *in, const char *name, const char *value) {
+	if (in != NULL && name != NULL && value != NULL) {
+		vips_image_set_string(in, name, value);
+	}
+}
+
+void vipsx_image_set_int(VipsImage *in, const char *name, int value) {
+	if (in != NULL && name != NULL) {
+		vips_image_set_int(in, name, value);
+	}
+}
+
+void vipsx_image_set_double(VipsImage *in, const char *name, double value) {
+	if (in != NULL && name != NULL) {
+		vips_image_set_double(in, name, value);
+	}
+}
+
+int vipsx_image_get_format(VipsImage *in) {
+	if (in == NULL) return -1;
+	return (int) vips_image_get_format(in);
 }
 
 int vipsx_image_get_double(VipsImage *in, const char *name, double *out) {
@@ -717,6 +816,41 @@ int vipsx_save_with_suffix(VipsImage *in, const char *suffix, void **buf, size_t
 		return -1;
 	}
 	return vips_image_write_to_buffer(in, suffix, buf, len, NULL);
+}
+
+int vipsx_save_ppm(VipsImage *in, void **buf, size_t *len, int keep) {
+	return vips_image_write_to_buffer(in, ".ppm", buf, len,
+		"keep", (VipsForeignKeep) keep,
+		NULL);
+}
+
+int vipsx_save_jp2k(VipsImage *in, void **buf, size_t *len, int keep, int quality, int lossless) {
+	return vips_jp2ksave_buffer(in, buf, len,
+		"keep", (VipsForeignKeep) keep,
+		"Q", quality,
+		"lossless", lossless ? TRUE : FALSE,
+		NULL);
+}
+
+VipsImage *vipsx_image_from_rgba(const void *buf, size_t len, int width, int height) {
+	if (buf == NULL || width <= 0 || height <= 0 || len < (size_t) width * (size_t) height * 4) {
+		vips_error("vipsx", "invalid RGBA memory image");
+		return NULL;
+	}
+	VipsImage *memory = vips_image_new_from_memory_copy(buf, len, width, height, 4, VIPS_FORMAT_UCHAR);
+	if (memory == NULL) return NULL;
+	VipsImage *out = NULL;
+	if (vips_copy(memory, &out, "interpretation", VIPS_INTERPRETATION_sRGB, NULL) != 0) {
+		g_object_unref(memory);
+		return NULL;
+	}
+	g_object_unref(memory);
+	return out;
+}
+
+void *vipsx_image_write_to_memory(VipsImage *in, size_t *len) {
+	if (in == NULL || len == NULL) return NULL;
+	return vips_image_write_to_memory(in, len);
 }
 
 int vipsx_type_find(const char *basename, const char *nickname) {

@@ -73,8 +73,17 @@ int vipsx_sharpen(VipsImage *in, VipsImage **out, int radius,
 	double x1, double y2, double y3, double m1, double m2);
 int vipsx_gamma(VipsImage *in, VipsImage **out, double exponent);
 int vipsx_linear1(VipsImage *in, VipsImage **out, double a, double b);
+int vipsx_linear(VipsImage *in, VipsImage **out, const double *a, const double *b, int n);
 int vipsx_invert(VipsImage *in, VipsImage **out);
 int vipsx_hist_norm(VipsImage *in, VipsImage **out);
+int vipsx_hist_equal(VipsImage *in, VipsImage **out);
+int vipsx_median(VipsImage *in, VipsImage **out, int size);
+int vipsx_addalpha(VipsImage *in, VipsImage **out);
+int vipsx_composite2(VipsImage *base, VipsImage *overlay, VipsImage **out, int x, int y, int mode);
+int vipsx_join(VipsImage *in1, VipsImage *in2, VipsImage **out, int direction,
+	int expand, int shim, int align, double r, double g, double b, int alpha);
+int vipsx_text(VipsImage **out, const char *text, const char *font,
+	int width, int height, int align, int justify, int dpi, int spacing, int rgba, int wrap);
 int vipsx_colourspace(VipsImage *in, VipsImage **out, int interpretation);
 int vipsx_colourspace_supported(VipsImage *in);
 int vipsx_icc_transform_embedded(VipsImage *in, VipsImage **out, const char *output_profile);
@@ -95,6 +104,12 @@ int vipsx_image_has_profile(VipsImage *in);
 void vipsx_image_remove_profile(VipsImage *in);
 int vipsx_image_has_alpha(VipsImage *in);
 int vipsx_image_get_int(VipsImage *in, const char *name, int *out);
+char **vipsx_image_get_fields(VipsImage *in);
+void vipsx_free_string_array(char **fields);
+void vipsx_image_set_string(VipsImage *in, const char *name, const char *value);
+void vipsx_image_set_int(VipsImage *in, const char *name, int value);
+void vipsx_image_set_double(VipsImage *in, const char *name, double value);
+int vipsx_image_get_format(VipsImage *in);
 int vipsx_image_get_int_flexible(VipsImage *in, const char *name, int *out);
 int vipsx_image_get_string_flexible(VipsImage *in, const char *name, const char **out);
 int vipsx_image_remove_field(VipsImage *in, const char *name);
@@ -120,6 +135,10 @@ int vipsx_save_jxl(VipsImage *in, void **buf, size_t *len,
 	int keep, int quality, int lossless, int effort);
 int vipsx_save_qoi(VipsImage *in, void **buf, size_t *len, int keep);
 int vipsx_save_with_suffix(VipsImage *in, const char *suffix, void **buf, size_t *len);
+int vipsx_save_ppm(VipsImage *in, void **buf, size_t *len, int keep);
+int vipsx_save_jp2k(VipsImage *in, void **buf, size_t *len, int keep, int quality, int lossless);
+VipsImage *vipsx_image_from_rgba(const void *buf, size_t len, int width, int height);
+void *vipsx_image_write_to_memory(VipsImage *in, size_t *len);
 
 /* Capability probing. */
 int vipsx_type_find(const char *basename, const char *nickname);

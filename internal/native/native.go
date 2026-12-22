@@ -216,6 +216,24 @@ func ThumbnailBuffer(data []byte, width, height, size, crop int, noRotate bool, 
 	return newImage(out), nil
 }
 
+// ThumbnailImage runs libvips' thumbnail operation over an existing image.
+func (i *Image) ThumbnailImage(width, height, size, crop int, noRotate bool) (*Image, error) {
+	in, err := i.raw("thumbnail")
+	if err != nil {
+		return nil, err
+	}
+	var out *C.VipsImage
+	code := C.vipsx_thumbnail_image(in, &out, C.int(width), C.int(height), C.int(size),
+		C.int(crop), boolInt(noRotate))
+	if code != 0 {
+		return nil, lastError("thumbnail")
+	}
+	if out == nil {
+		return nil, core.NewError("thumbnail", "libvips returned no image", nil)
+	}
+	return newImage(out), nil
+}
+
 // Ref returns a new handle owning an additional reference to the image.
 func (i *Image) Ref() *Image {
 	if i == nil || i.ptr == nil {
@@ -448,6 +466,143 @@ func (i *Image) RemoveProfile() {
 	}
 }
 
+// Fields returns the image metadata field names.
+func (i *Image) Fields() ([]string, error) {
+	in, err := i.raw("fields")
+	if err != nil {
+		return nil, err
+	}
+	raw := C.vipsx_image_get_fields(in)
+	if raw == nil {
+		return nil, nil
+	}
+	defer C.vipsx_free_string_array(raw)
+	var fields []string
+	for index := 0; ; index++ {
+		entry := *(**C.char)(unsafe.Pointer(uintptr(unsafe.Pointer(raw)) + uintptr(index)*unsafe.Sizeof(raw)))
+		if entry == nil {
+			break
+		}
+		fields = append(fields, C.GoString(entry))
+	}
+	return fields, nil
+}
+
+// HasField reports whether a metadata field exists.
+func (i *Image) HasField(name string) bool {
+	in, err := i.raw("has field")
+	if err != nil || name == "" {
+		return false
+	}
+	cName := C.CString(name)
+	defer freeCString(cName)
+	return C.vipsx_has_field(in, cName) != 0
+}
+
+// SetStringField sets a string metadata field.
+func (i *Image) SetStringField(name, value string) error {
+	in, err := i.raw("set string field")
+	if err != nil {
+		return err
+	}
+	if name == "" {
+		return core.NewError("set string field", "field name is empty", core.ErrInvalidOption)
+	}
+	cName := C.CString(name)
+	defer freeCString(cName)
+	cValue := C.CString(value)
+	defer freeCString(cValue)
+	C.vipsx_image_set_string(in, cName, cValue)
+	return nil
+}
+
+// SetIntField sets an integer metadata field.
+func (i *Image) SetIntField(name string, value int) error {
+	in, err := i.raw("set int field")
+	if err != nil {
+		return err
+	}
+	if name == "" {
+		return core.NewError("set int field", "field name is empty", core.ErrInvalidOption)
+	}
+	cName := C.CString(name)
+	defer freeCString(cName)
+	C.vipsx_image_set_int(in, cName, C.int(value))
+	return nil
+}
+
+// SetDoubleField sets a double metadata field.
+func (i *Image) SetDoubleField(name string, value float64) error {
+	in, err := i.raw("set double field")
+	if err != nil {
+		return err
+	}
+	if name == "" {
+		return core.NewError("set double field", "field name is empty", core.ErrInvalidOption)
+	}
+	cName := C.CString(name)
+	defer freeCString(cName)
+	C.vipsx_image_set_double(in, cName, C.double(value))
+	return nil
+}
+
+// IntField reads an integer metadata field.
+func (i *Image) IntField(name string) (int, bool) {
+	in, err := i.raw("read int field")
+	if err != nil || name == "" {
+		return 0, false
+	}
+	cName := C.CString(name)
+	defer freeCString(cName)
+	var value C.int
+	if code := C.vipsx_image_get_int(in, cName, &value); code != 0 {
+		clearError()
+		return 0, false
+	}
+	return int(value), true
+}
+
+// DoubleField reads a double metadata field.
+func (i *Image) DoubleField(name string) (float64, bool) {
+	in, err := i.raw("read double field")
+	if err != nil || name == "" {
+		return 0, false
+	}
+	cName := C.CString(name)
+	defer freeCString(cName)
+	var value C.double
+	if code := C.vipsx_image_get_double(in, cName, &value); code != 0 {
+		clearError()
+		return 0, false
+	}
+	return float64(value), true
+}
+
+// StringField reads a string metadata field.
+func (i *Image) StringField(name string) (string, bool) {
+	in, err := i.raw("read string field")
+	if err != nil || name == "" {
+		return "", false
+	}
+	cName := C.CString(name)
+	defer freeCString(cName)
+	var raw *C.char
+	if code := C.vipsx_image_get_string(in, cName, &raw); code != 0 || raw == nil {
+		clearError()
+		return "", false
+	}
+	return C.GoString(raw), true
+}
+
+// BandFormat returns the raw VipsBandFormat enum value.
+func (i *Image) BandFormat() int {
+	in, err := i.raw("band format")
+	if err != nil {
+		return -1
+	}
+	return int(C.vipsx_image_get_format(in))
+}
+
 // Copy creates a lazy metadata-only copy of the image pipeline.
 func (i *Image) Copy() (*Image, error) {
 	return i.apply("copy", func(in *C.VipsImage, out **C.VipsImage) C.int {
@@ -578,6 +733,41 @@ func (i *Image) Linear1(a, b float64) (*Image, error) {
 	})
 }
 
+// Linear applies out = in*a + b per band. The coefficient slices must have
+// the same length and at least one element.
+func (i *Image) Linear(a, b []float64) (*Image, error) {
+	if len(a) == 0 || len(a) != len(b) {
+		return nil, core.NewError("linear", "coefficient arrays must have the same positive length", core.ErrInvalidOption)
+	}
+	in, err := i.raw("linear")
+	if err != nil {
+		return nil, err
+	}
+	size := C.size_t(len(a)) * C.size_t(unsafe.Sizeof(C.double(0)))
+	cA := (*C.double)(C.malloc(size))
+	if cA == nil {
+		return nil, core.NewError("linear", "out of memory allocating coefficients", nil)
+	}
+	defer C.free(unsafe.Pointer(cA))
+	cB := (*C.double)(C.malloc(size))
+	if cB == nil {
+		return nil, core.NewError("linear", "out of memory allocating coefficients", nil)
+	}
+	defer C.free(unsafe.Pointer(cB))
+	goA := unsafe.Slice((*float64)(unsafe.Pointer(cA)), len(a))
+	goB := unsafe.Slice((*float64)(unsafe.Pointer(cB)), len(b))
+	copy(goA, a)
+	copy(goB, b)
+	var out *C.VipsImage
+	if code := C.vipsx_linear(in, &out, cA, cB, C.int(len(a))); code != 0 {
+		return nil, lastError("linear")
+	}
+	if out == nil {
+		return nil, core.NewError("linear", "libvips returned no image", nil)
+	}
+	return newImage(out), nil
+}
+
 // Invert inverts pixel values.
 func (i *Image) Invert() (*Image, error) {
 	return i.apply("invert", func(in *C.VipsImage, out **C.VipsImage) C.int {
@@ -590,6 +780,91 @@ func (i *Image) HistNorm() (*Image, error) {
 	return i.apply("normalize", func(in *C.VipsImage, out **C.VipsImage) C.int {
 		return C.vipsx_hist_norm(in, out)
 	})
+}
+
+// HistEqual applies histogram equalisation.
+func (i *Image) HistEqual() (*Image, error) {
+	return i.apply("equalize", func(in *C.VipsImage, out **C.VipsImage) C.int {
+		return C.vipsx_hist_equal(in, out)
+	})
+}
+
+// Median applies a median filter with the given window size.
+func (i *Image) Median(size int) (*Image, error) {
+	if size <= 0 {
+		return nil, core.NewError("median", "window size must be positive", core.ErrInvalidOption)
+	}
+	return i.apply("median", func(in *C.VipsImage, out **C.VipsImage) C.int {
+		return C.vipsx_median(in, out, C.int(size))
+	})
+}
+
+// AddAlpha appends an opaque alpha channel.
+func (i *Image) AddAlpha() (*Image, error) {
+	return i.apply("add alpha", func(in *C.VipsImage, out **C.VipsImage) C.int {
+		return C.vipsx_addalpha(in, out)
+	})
+}
+
+// Composite composites overlay over the receiver at x, y using mode.
+func (i *Image) Composite(overlay *Image, x, y, mode int) (*Image, error) {
+	in, err := i.raw("composite")
+	if err != nil {
+		return nil, err
+	}
+	over, err := overlay.raw("composite")
+	if err != nil {
+		return nil, err
+	}
+	var out *C.VipsImage
+	if code := C.vipsx_composite2(in, over, &out, C.int(x), C.int(y), C.int(mode)); code != 0 {
+		return nil, lastError("composite")
+	}
+	if out == nil {
+		return nil, core.NewError("composite", "libvips returned no image", nil)
+	}
+	return newImage(out), nil
+}
+
+// Join joins two images horizontally or vertically.
+func (i *Image) Join(other *Image, direction, expand, shim, align int, r, g, b float64, alpha bool) (*Image, error) {
+	in, err := i.raw("join")
+	if err != nil {
+		return nil, err
+	}
+	second, err := other.raw("join")
+	if err != nil {
+		return nil, err
+	}
+	var out *C.VipsImage
+	code := C.vipsx_join(in, second, &out, C.int(direction), C.int(expand), C.int(shim),
+		C.int(align), C.double(r), C.double(g), C.double(b), boolInt(alpha))
+	if code != 0 {
+		return nil, lastError("join")
+	}
+	if out == nil {
+		return nil, core.NewError("join", "libvips returned no image", nil)
+	}
+	return newImage(out), nil
+}
+
+// Text renders a text image.
+func Text(text, font string, width, height, align, justify, dpi, spacing int, rgba bool, wrap int) (*Image, error) {
+	cText := C.CString(text)
+	defer freeCString(cText)
+	cFont := allocCString(font)
+	defer freeCString(cFont)
+	var out *C.VipsImage
+	code := C.vipsx_text(&out, cText, cFont,
+		C.int(width), C.int(height), C.int(align), C.int(justify),
+		C.int(dpi), C.int(spacing), boolInt(rgba), C.int(wrap))
+	if code != 0 {
+		return nil, lastError("text")
+	}
+	if out == nil {
+		return nil, core.NewError("text", "libvips returned no image", nil)
+	}
+	return newImage(out), nil
 }
 
 // ColourspaceSupported reports whether libvips can convert the image colour
@@ -761,4 +1036,65 @@ func (i *Image) SaveQOI(strip bool) ([]byte, error) {
 	var length C.size_t
 	code := C.vipsx_save_qoi(in, &ptr, &length, keepFlag(strip))
 	return finishSave(ptr, length, code, "encode qoi")
+}
+
+// SavePPM encodes the image as a portable pixmap.
+func (i *Image) SavePPM(strip bool) ([]byte, error) {
+	in, err := i.raw("encode ppm")
+	if err != nil {
+		return nil, err
+	}
+	var ptr unsafe.Pointer
+	var length C.size_t
+	code := C.vipsx_save_ppm(in, &ptr, &length, keepFlag(strip))
+	return finishSave(ptr, length, code, "encode ppm")
+}
+
+// SaveJP2K encodes the image as JPEG 2000.
+func (i *Image) SaveJP2K(quality int, lossless, strip bool) ([]byte, error) {
+	in, err := i.raw("encode jp2")
+	if err != nil {
+		return nil, err
+	}
+	var ptr unsafe.Pointer
+	var length C.size_t
+	code := C.vipsx_save_jp2k(in, &ptr, &length, keepFlag(strip), C.int(quality), boolInt(lossless))
+	return finishSave(ptr, length, code, "encode jp2")
+}
+
+// ImageFromRGBA creates an image from packed non-premultiplied RGBA bytes.
+func ImageFromRGBA(data []byte, width, height int) (*Image, error) {
+	if width <= 0 || height <= 0 {
+		return nil, core.NewError("image from rgba", "width and height must be positive", core.ErrInvalidOption)
+	}
+	expected := width * height * 4
+	if len(data) < expected {
+		return nil, core.NewError("image from rgba", "RGBA buffer is too small", core.ErrInvalidOption)
+	}
+	ptr := C.vipsx_image_from_rgba(unsafe.Pointer(&data[0]), C.size_t(expected), C.int(width), C.int(height))
+	if ptr == nil {
+		return nil, lastError("image from rgba")
+	}
+	return newImage(ptr), nil
+}
+
+// WriteMemory returns the raw pixels of the image as stored in libvips.
+func (i *Image) WriteMemory() ([]byte, error) {
+	in, err := i.raw("write memory")
+	if err != nil {
+		return nil, err
+	}
+	var length C.size_t
+	ptr := C.vipsx_image_write_to_memory(in, &length)
+	if ptr == nil {
+		return nil, lastError("write memory")
+	}
+	defer C.vipsx_free(ptr)
+	if length == 0 {
+		return nil, core.NewError("write memory", "libvips returned empty pixels", nil)
+	}
+	if length > C.size_t(math.MaxInt32) {
+		return nil, core.NewError("write memory", "image is too large for Go memory", nil)
+	}
+	return C.GoBytes(ptr, C.int(length)), nil
 }

@@ -32,6 +32,8 @@ var loaderOperationNames = map[core.Format]string{
 	core.FormatQOI:    "qoiload",
 	core.FormatBMP:    "magickload",
 	core.FormatMagick: "magickload",
+	core.FormatPPM:    "ppmload",
+	core.FormatJP2:    "jp2kload",
 }
 
 var saverOperationNames = map[core.Format]string{
@@ -45,6 +47,8 @@ var saverOperationNames = map[core.Format]string{
 	core.FormatJXL:    "jxlsave",
 	core.FormatQOI:    "qoisave",
 	core.FormatMagick: "magicksave",
+	core.FormatPPM:    "ppmsave",
+	core.FormatJP2:    "jp2ksave",
 }
 
 func probeOperation(nickname string) bool {
@@ -52,6 +56,15 @@ func probeOperation(nickname string) bool {
 		return false
 	}
 	return native.TypeFind("VipsOperation", nickname)
+}
+
+// IsOperationSupported reports whether the linked libvips build exposes the
+// operation with the given nickname (for example "text" or "composite2").
+func IsOperationSupported(nickname string) bool {
+	if err := ensureInit(); err != nil {
+		return false
+	}
+	return probeOperation(nickname)
 }
 
 // FormatCapabilities reports whether the linked libvips build can load and
