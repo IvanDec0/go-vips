@@ -17,6 +17,19 @@ project adheres to [Semantic Versioning](https://semver.org/).
   presence and WebP VP8X flags. Metadata blocks, IFD entries, chunk counts and
   compressed text are bounded; truncated pixel data after valid headers still
   yields a partial report.
+- Lossless container-level metadata scrub API: `ScrubMetadata`,
+  `ScrubMetadataFile`, `ScrubOptions`, `ScrubReport` and `MetadataKind`. It
+  removes EXIF/GPS, XMP, IPTC-IIM (whole JPEG APP13 Photoshop blocks), JPEG COM
+  comments and PNG text chunks from JPEG, PNG and WebP without decoding or
+  re-encoding pixel data, leaving compressed image payloads byte-identical.
+  The zero value keeps ICC profiles and EXIF orientation (writing a minimal
+  orientation-only EXIF block when EXIF is removed and orientation is 2-8);
+  `StripICC`, `DropOrientation` and per-kind `Keep*` options select other
+  policies. PNG CRCs for rewritten chunks and WebP RIFF size/VP8X metadata
+  flags are updated, while unsupported formats return `ErrUnsupportedOperation`
+  and malformed/truncated containers fail without output. Tests, pixel-equality
+  and payload-identity checks, a fuzz target (`FuzzScrubMetadata`) and
+  benchmarks cover JPEG, PNG and WebP.
 - EXIF fields for image description, artist, copyright and interoperability
   (R98/version) are now parsed, and a new `ProbeMetadata` test suite, fuzz
   target and benchmarks cover generated fixtures for every supported format.

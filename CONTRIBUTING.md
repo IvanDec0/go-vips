@@ -24,6 +24,7 @@ go test -race ./...
 go test ./... -bench . -run '^$'
 go test -fuzz=FuzzDetectFormat -fuzztime=10s ./vips
 go test -fuzz=FuzzProbeMetadata -fuzztime=10s ./vips
+go test -fuzz=FuzzScrubMetadata -fuzztime=10s ./vips
 go run ./examples/basic /tmp/out.png
 ```
 

@@ -2,7 +2,9 @@ package vips_test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -25,6 +27,25 @@ func examplePNG() []byte {
 	return buffer.Bytes()
 }
 
+func examplePNGWithComment() []byte {
+	data := examplePNG()
+	ihdrEnd := 8 + 12 + int(binary.BigEndian.Uint32(data[8:12]))
+	payload := append([]byte("Comment\x00"), []byte("private metadata")...)
+	chunk := make([]byte, 0, 12+len(payload))
+	var header [4]byte
+	binary.BigEndian.PutUint32(header[:], uint32(len(payload)))
+	chunk = append(chunk, header[:]...)
+	chunk = append(chunk, "tEXt"...)
+	chunk = append(chunk, payload...)
+	binary.BigEndian.PutUint32(header[:], crc32.ChecksumIEEE(chunk[4:]))
+	chunk = append(chunk, header[:]...)
+	out := make([]byte, 0, len(data)+len(chunk))
+	out = append(out, data[:ihdrEnd]...)
+	out = append(out, chunk...)
+	out = append(out, data[ihdrEnd:]...)
+	return out
+}
+
 func ExampleProbeMetadata() {
 	report, err := vips.ProbeMetadata(examplePNG())
 	if err != nil {
@@ -32,6 +53,19 @@ func ExampleProbeMetadata() {
 	}
 	fmt.Println(report.Format, report.Width, report.Height, report.XMP.Present)
 	// Output: png 160 90 false
+}
+
+func ExampleScrubMetadata() {
+	out, report, err := vips.ScrubMetadata(examplePNGWithComment(), vips.ScrubOptions{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	probed, err := vips.ProbeMetadata(out)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(vips.DetectFormat(out), report.RemovedKinds == vips.MetadataComments, len(probed.Comments), probed.Width, probed.Height)
+	// Output: png true 0 160 90
 }
 
 func ExampleTransform() {

@@ -162,6 +162,37 @@ func ProbeMetadataFile(path string) (*MetadataReport, error) {
 	return engine.ProbeMetadataFile(path)
 }
 
+// ScrubMetadata removes embedded metadata from a JPEG, PNG or WebP container
+// without decoding or re-encoding pixel data. It returns new encoded bytes and
+// a ScrubReport describing removed kinds and before/after metadata presence.
+//
+// The zero-value ScrubOptions removes identifying metadata (EXIF/GPS, XMP,
+// IPTC-IIM, JPEG COM comments and PNG text chunks) while preserving embedded
+// ICC colour profiles and the EXIF orientation tag. When EXIF is removed and
+// orientation is preserved, a minimal EXIF block containing only Orientation
+// is written for non-default orientations (2-8).
+//
+// Compressed image payloads are copied byte-for-byte: JPEG scan data from SOS
+// onward, PNG IDAT chunks and WebP image chunks (VP8, VP8L, ALPH, ANIM/ANMF)
+// are not re-encoded. Container lengths, PNG CRCs for rewritten chunks and
+// WebP VP8X metadata feature flags are updated. A WebP without a VP8X chunk is
+// copied unchanged because it cannot carry metadata.
+//
+// Empty input returns ErrEmptyInput, undetected formats return
+// ErrUnsupportedFormat, and formats other than JPEG/PNG/WebP (including TIFF,
+// GIF, BMP, PPM, QOI and SVG) return ErrUnsupportedOperation. Malformed or
+// truncated containers return an error and no output.
+func ScrubMetadata(data []byte, opts ScrubOptions) ([]byte, *ScrubReport, error) {
+	return engine.ScrubMetadata(data, opts)
+}
+
+// ScrubMetadataFile reads an image file and returns its scrubbed bytes without
+// modifying the file on disk. See ScrubMetadata for behavior and errors; an
+// empty path returns ErrInvalidOption.
+func ScrubMetadataFile(path string, opts ScrubOptions) ([]byte, *ScrubReport, error) {
+	return engine.ScrubMetadataFile(path, opts)
+}
+
 // ReadMetadataReader reads header metadata from an io.Reader.
 func ReadMetadataReader(r io.Reader, options ...LoadOption) (ImageMetadata, error) {
 	return engine.ReadMetadataReader(r, options...)

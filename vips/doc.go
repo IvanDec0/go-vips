@@ -35,6 +35,12 @@
 //	meta, err := vips.ReadMetadata(input)
 //	size := meta.Size
 //
+// For lossless metadata removal from JPEG, PNG or WebP containers:
+//
+//	out, report, err := vips.ScrubMetadata(input, vips.ScrubOptions{})
+//	if err != nil { return err }
+//	_ = report.RemovedKinds
+//
 // For repeated outputs from the same decoded source, keep a handle:
 //
 //	img, err := vips.OpenBuffer(input)

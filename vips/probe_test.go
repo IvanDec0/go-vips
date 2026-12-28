@@ -376,6 +376,7 @@ func probeBuildJPEG(exifTIFF, xmp, iptc, icc []byte, comment string, width, heig
 	out = append(out, probeJPEGSegment(0xC0, sof)...)
 	out = append(out, 0xFF, 0xDA, 0x00, 0x08, 1, 1, 0, 0, 63, 0)
 	out = append(out, bytes.Repeat([]byte{0x55}, 32)...)
+	out = append(out, 0xFF, 0xD9)
 	return out
 }
 

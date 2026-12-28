@@ -71,20 +71,8 @@ func injectJPEGOrientation(data []byte, orientation int) []byte {
 		return data
 	}
 	// Minimal little-endian EXIF IFD0 carrying only Orientation (0x0112).
-	payload := make([]byte, 0, 32)
-	payload = append(payload, "Exif\x00\x00"...)
-	payload = append(payload, 'I', 'I', 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00)
-	payload = append(payload, 0x01, 0x00) // one IFD entry
-	payload = append(payload, 0x12, 0x01) // tag 0x0112
-	payload = append(payload, 0x03, 0x00) // SHORT
-	payload = append(payload, 0x01, 0x00, 0x00, 0x00)
-	payload = append(payload, byte(orientation), byte(orientation>>8), 0x00, 0x00)
-	payload = append(payload, 0x00, 0x00, 0x00, 0x00) // next IFD
-	segment := make([]byte, 0, 4+len(payload))
-	segment = append(segment, 0xFF, 0xE1)
-	length := len(payload) + 2
-	segment = append(segment, byte(length>>8), byte(length))
-	segment = append(segment, payload...)
+	payload := append([]byte(jpegExifPrefix), minimalEXIFTIFF(orientation)...)
+	segment := buildJPEGSegment(0xE1, payload)
 	out := make([]byte, 0, len(data)+len(segment))
 	out = append(out, data[:2]...)
 	out = append(out, segment...)

@@ -311,6 +311,56 @@ type ICC = core.ICC
 // TextEntry is a PNG text chunk (tEXt, zTXt or iTXt) other than XMP.
 type TextEntry = core.TextEntry
 
+// MetadataKind identifies a class of embedded container metadata. Values are
+// bit flags and can be combined in ScrubReport.RemovedKinds.
+type MetadataKind = core.MetadataKind
+
+const (
+	// MetadataEXIF is an EXIF block, including its GPS IFD and thumbnail.
+	MetadataEXIF MetadataKind = core.MetadataEXIF
+	// MetadataGPS is GPS data inside an EXIF block.
+	MetadataGPS MetadataKind = core.MetadataGPS
+	// MetadataXMP is an embedded XMP packet.
+	MetadataXMP MetadataKind = core.MetadataXMP
+	// MetadataIPTC is an IPTC-IIM block in a JPEG APP13 Photoshop block.
+	MetadataIPTC MetadataKind = core.MetadataIPTC
+	// MetadataComments is a JPEG COM comment or PNG text chunk other than XMP.
+	MetadataComments MetadataKind = core.MetadataComments
+	// MetadataICC is an embedded ICC colour profile.
+	MetadataICC MetadataKind = core.MetadataICC
+	// MetadataOrientation is the EXIF Orientation tag.
+	MetadataOrientation MetadataKind = core.MetadataOrientation
+)
+
+// ScrubOptions controls which metadata ScrubMetadata removes and preserves.
+//
+// The zero value removes identifying metadata while keeping colour and
+// orientation data: EXIF blocks (including GPS and thumbnails), XMP packets,
+// IPTC-IIM blocks and comments/text are removed; embedded ICC colour profiles
+// are preserved; and the EXIF Orientation tag is preserved. When EXIF is
+// removed and the source orientation is non-default (2-8), a minimal EXIF block
+// containing only Orientation is written so viewers still rotate correctly.
+//
+// Fields:
+//   - KeepEXIF: keep EXIF blocks (including GPS and thumbnails) instead of
+//     removing them; orientation still follows DropOrientation.
+//   - KeepXMP: keep embedded XMP packets.
+//   - KeepIPTC: keep IPTC-IIM blocks (the whole JPEG APP13 Photoshop block).
+//   - KeepComments: keep JPEG COM comments and PNG tEXt/zTXt/iTXt chunks other
+//     than XMP.
+//   - StripICC: also remove embedded ICC colour profiles (kept by default).
+//   - DropOrientation: remove the EXIF Orientation tag; when EXIF is kept the
+//     tag is removed from IFD0, and when EXIF is removed no minimal orientation
+//     block is written.
+type ScrubOptions = core.ScrubOptions
+
+// ScrubReport describes the container-level metadata changes made by
+// ScrubMetadata. Format is the detected container format; RemovedKinds is a
+// bitmask of MetadataKind values removed; RemovedBlocks counts metadata
+// segments/chunks removed or rewritten; RemovedBytes is len(input)-len(output);
+// and Before/After are header-only metadata probes of the input and output.
+type ScrubReport = core.ScrubReport
+
 // MemoryInfo reports memory usage statistics.
 type MemoryInfo = core.MemoryInfo
 

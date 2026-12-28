@@ -79,3 +79,79 @@ type TextEntry struct {
 	Text      string
 	Truncated bool
 }
+
+// MetadataKind identifies a class of embedded container metadata. Values are
+// bit flags and can be combined.
+type MetadataKind uint8
+
+const (
+	// MetadataEXIF is an EXIF block, including its GPS IFD and thumbnail.
+	MetadataEXIF MetadataKind = 1 << iota
+	// MetadataGPS is GPS data inside an EXIF block. It is reported when a
+	// removed EXIF block carried GPS metadata.
+	MetadataGPS
+	// MetadataXMP is an embedded XMP packet.
+	MetadataXMP
+	// MetadataIPTC is an IPTC-IIM block (in a JPEG APP13 Photoshop resource
+	// block).
+	MetadataIPTC
+	// MetadataComments is a JPEG COM comment or a PNG tEXt/zTXt/iTXt text
+	// chunk other than XMP.
+	MetadataComments
+	// MetadataICC is an embedded ICC colour profile.
+	MetadataICC
+	// MetadataOrientation is the EXIF Orientation tag.
+	MetadataOrientation
+)
+
+// ScrubOptions controls which metadata ScrubMetadata removes and which blocks
+// it preserves.
+//
+// The zero value removes identifying metadata while keeping colour and
+// orientation data:
+//   - EXIF blocks (including GPS and thumbnails), XMP packets, IPTC-IIM blocks
+//     and comments/text are removed.
+//   - Embedded ICC colour profiles are preserved.
+//   - The EXIF Orientation tag is preserved. When the rest of EXIF is removed
+//     and the source orientation is a non-default value (2-8), a minimal EXIF
+//     block containing only Orientation is written so viewers still rotate the
+//     image correctly.
+type ScrubOptions struct {
+	// KeepEXIF preserves EXIF blocks (including GPS and thumbnails) instead of
+	// removing them. Orientation remains governed by DropOrientation.
+	KeepEXIF bool
+	// KeepXMP preserves embedded XMP packets instead of removing them.
+	KeepXMP bool
+	// KeepIPTC preserves IPTC-IIM blocks instead of removing them. In JPEG the
+	// whole APP13 Photoshop resource block is kept.
+	KeepIPTC bool
+	// KeepComments preserves JPEG COM comments and PNG text chunks (tEXt,
+	// zTXt, iTXt) other than XMP.
+	KeepComments bool
+	// StripICC removes embedded ICC colour profiles. ICC profiles are preserved
+	// by default.
+	StripICC bool
+	// DropOrientation removes the EXIF Orientation tag. Orientation is
+	// preserved by default; when EXIF is kept the tag is removed from IFD0 and
+	// when EXIF is removed no minimal orientation block is written.
+	DropOrientation bool
+}
+
+// ScrubReport describes the container-level metadata changes made by
+// ScrubMetadata.
+type ScrubReport struct {
+	Format Format
+	// RemovedKinds is a bitmask of MetadataKind values removed from the input
+	// container.
+	RemovedKinds MetadataKind
+	// RemovedBlocks counts metadata segments/chunks removed or rewritten
+	// (including an EXIF block replaced by a minimal orientation-only block).
+	RemovedBlocks int
+	// RemovedBytes is the number of encoded bytes removed from the container
+	// (len(input) - len(output)).
+	RemovedBytes int
+	// Before and After are header-only metadata probes of the input and output
+	// containers.
+	Before *MetadataReport
+	After  *MetadataReport
+}

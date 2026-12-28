@@ -1,6 +1,7 @@
 package vips_test
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/IvanDec0/go-vips/vips"
@@ -39,6 +40,91 @@ func FuzzProbeMetadata(f *testing.F) {
 			if len(entry.Text) > 256<<10 {
 				t.Fatalf("text entry length %d exceeds cap", len(entry.Text))
 			}
+		}
+	})
+}
+
+func FuzzScrubMetadata(f *testing.F) {
+	for _, seed := range probeFuzzSeeds() {
+		f.Add(seed)
+	}
+	f.Add(scrubJPEGMetadataFixture())
+	f.Add(scrubPNGMetadataFixture())
+	f.Add(scrubWebPMetadataFixture())
+	f.Fuzz(func(t *testing.T, data []byte) {
+		out, report, err := vips.ScrubMetadata(data, vips.ScrubOptions{})
+		if err != nil {
+			if out != nil || report != nil {
+				t.Fatalf("output or report returned alongside error: %v", err)
+			}
+			return
+		}
+		if report == nil || report.Before == nil || report.After == nil {
+			t.Fatal("successful scrub returned incomplete report")
+		}
+		if report.Format == vips.FormatUnknown {
+			t.Fatal("successful scrub has unknown format")
+		}
+		if len(out) == 0 {
+			t.Fatal("successful scrub returned empty output")
+		}
+		before, after := report.Before, report.After
+		if before.Format != report.Format || after.Format != report.Format {
+			t.Fatalf("report formats = %s/%s, want %s", before.Format, after.Format, report.Format)
+		}
+		probed, err := vips.ProbeMetadata(out)
+		if err != nil {
+			t.Fatalf("output failed ProbeMetadata: %v", err)
+		}
+		if probed.Format != report.Format {
+			t.Fatalf("output format = %s, want %s", probed.Format, report.Format)
+		}
+		// A WebP without VP8X cannot carry metadata and is copied unchanged.
+		noOpWebP := report.Format == vips.FormatWebP && report.RemovedBlocks == 0 && bytes.Equal(out, data)
+		if !noOpWebP {
+			if after.XMP.Present || after.GPS.Present || after.IPTC.Present ||
+				len(after.Comments) != 0 || len(after.Text) != 0 || after.Thumbnail {
+				t.Fatalf("identifying metadata remains after default scrub: %+v", after)
+			}
+			if after.EXIF.Make != "" || after.EXIF.Model != "" || after.EXIF.Software != "" ||
+				after.EXIF.ImageDescription != "" || after.EXIF.Artist != "" || after.EXIF.Copyright != "" {
+				t.Fatalf("EXIF fields remain after default scrub: %+v", after.EXIF)
+			}
+			if after.ICC.Present != before.ICC.Present {
+				t.Fatalf("ICC presence changed by default scrub: %v -> %v", before.ICC.Present, after.ICC.Present)
+			}
+			wantOrientation := 0
+			if before.Orientation >= 2 && before.Orientation <= 8 {
+				wantOrientation = before.Orientation
+			}
+			if after.Orientation != wantOrientation {
+				t.Fatalf("orientation = %d, want %d (before %d)", after.Orientation, wantOrientation, before.Orientation)
+			}
+			if report.RemovedKinds&(vips.MetadataICC|vips.MetadataOrientation) != 0 {
+				t.Fatalf("default RemovedKinds = 0x%02x includes preserved kinds", report.RemovedKinds)
+			}
+		}
+		if report.RemovedBytes != len(data)-len(out) {
+			t.Fatalf("RemovedBytes = %d, want %d", report.RemovedBytes, len(data)-len(out))
+		}
+
+		allOut, allReport, err := vips.ScrubMetadata(data, vips.ScrubOptions{StripICC: true, DropOrientation: true})
+		if err != nil {
+			t.Fatalf("all-strip scrub failed after default scrub succeeded: %v", err)
+		}
+		if len(allOut) == 0 || allReport == nil || allReport.After == nil {
+			t.Fatal("all-strip scrub returned incomplete result")
+		}
+		noOpAllWebP := allReport.Format == vips.FormatWebP && allReport.RemovedBlocks == 0 && bytes.Equal(allOut, data)
+		if !noOpAllWebP {
+			if allReport.After.ICC.Present || allReport.After.Orientation != 0 ||
+				allReport.After.XMP.Present || allReport.After.GPS.Present || allReport.After.IPTC.Present ||
+				len(allReport.After.Comments) != 0 || len(allReport.After.Text) != 0 {
+				t.Fatalf("all-strip metadata remains: %+v", allReport.After)
+			}
+		}
+		if _, err := vips.ProbeMetadata(allOut); err != nil {
+			t.Fatalf("all-strip output failed ProbeMetadata: %v", err)
 		}
 	})
 }

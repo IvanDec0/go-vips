@@ -75,7 +75,7 @@ small, err := img.Encode(vips.Options{Width: 480, Type: vips.FormatJPEG})
 | Area | Highlights |
 | --- | --- |
 | **Loading** | Buffers (`OpenBuffer`), files (`OpenFile`), readers (`OpenReader`), Go images (`OpenGoImage`), SVG (`FormatSVG`), and one-shot `Transform`, `TransformFile`, `TransformReader`, `Convert`, `ConvertFile`, `AutoOrient`, `Extract`, `Thumbnail`, `ThumbnailFile`, `ThumbnailReader`, `Resize`. Per-call `LoadOption`s: `WithAccess`, `WithFailOn`, `WithShrinkOnLoad`, `WithPage`, `WithLoaderOptions` (`shrink`, `page`, `scale`, `dpi`). |
-| **Metadata** | `ProbeMetadata`, `ProbeMetadataFile` (header-only, never decodes pixels; JPEG/PNG/WebP/TIFF/GIF), `MetadataReport` with EXIF, decimal GPS, IPTC-IIM, XMP, ICC presence/size/description, comments, PNG text chunks and thumbnail presence; `ReadMetadata`, `ReadMetadataFile`, `ReadMetadataReader`, `ReadSize`, `ReadSizeFile`, `ReadSizeReader`, `Image.Metadata`, EXIF parsing for JPEG/PNG/TIFF, `Image.Pages`, `Image.PageHeight`, `Image.Bands`, `Image.DensityX/Y`, `Image.HasAlpha`, `Image.HasProfile`, `Image.Orientation`, `Image.Interpretation`, `Image.ColourspaceSupported`, `Image.Loader`, `Image.Format`. Arbitrary fields: `Image.Fields`, `HasField`, `StringField`, `IntField`, `DoubleField`, `SetStringField`, `SetIntField`, `SetDoubleField`, `RemoveField`. |
+| **Metadata** | `ProbeMetadata`, `ProbeMetadataFile` (header-only, never decodes pixels; JPEG/PNG/WebP/TIFF/GIF), `MetadataReport` with EXIF, decimal GPS, IPTC-IIM, XMP, ICC presence/size/description, comments, PNG text chunks and thumbnail presence; `ScrubMetadata`, `ScrubMetadataFile` (lossless container-level metadata removal for JPEG/PNG/WebP with `ScrubOptions`, `ScrubReport` and `MetadataKind`, preserving ICC and orientation by default); `ReadMetadata`, `ReadMetadataFile`, `ReadMetadataReader`, `ReadSize`, `ReadSizeFile`, `ReadSizeReader`, `Image.Metadata`, EXIF parsing for JPEG/PNG/TIFF, `Image.Pages`, `Image.PageHeight`, `Image.Bands`, `Image.DensityX/Y`, `Image.HasAlpha`, `Image.HasProfile`, `Image.Orientation`, `Image.Interpretation`, `Image.ColourspaceSupported`, `Image.Loader`, `Image.Format`. Arbitrary fields: `Image.Fields`, `HasField`, `StringField`, `IntField`, `DoubleField`, `SetStringField`, `SetIntField`, `SetDoubleField`, `RemoveField`. |
 | **Geometry** | Width/height (single axis or forced box), aspect-aware contain/cover, crop with gravity (`Center`/`North`/`East`/`South`/`West`/`Smart`), embed with extend modes and background colour, manual and automatic EXIF orientation (mirrored orientations 2–8), flips/flops, trim, zoom, arbitrary rotation, smart crop, extract area, thumbnail pipelines. Handle helpers: `Image.Resize`, `Image.Rotate`, `Image.RotateDegrees`, `Image.Flip`, `Image.SmartCrop`, `Image.ExtractArea`, `Image.Thumbnail`, `Image.AutoOrient`, `Image.Transform`. |
 | **Effects & colour** | Gaussian blur, unsharp-mask sharpen, gamma, brightness, contrast, invert, histogram normalization, histogram equalisation, median filter, LCh modulation (`Brightness`/`Saturation`/`Hue`), grayscale/sRGB interpretation conversion and alpha flattening. |
 | **Compositing & text** | `Image.Composite` and `Image.CompositeGravity` with all Porter-Duff and blend modes, opacity and automatic alpha handling; `TextImage` and `Image.DrawText` with a built-in 5x7 uppercase bitmap font, scaling, wrapping, alignment and colour; `Image.Join`/`JoinOptions` with direction, shim, alignment, expansion, background and band normalization. |
@@ -243,6 +243,56 @@ chunk counts and compressed text are capped (for example XMP 1 MiB, PNG text
 256 KiB, ICC 4 MiB, comments 64 KiB) and oversized data is truncated and
 flagged rather than allocated without bound.
 
+### Lossless metadata scrub
+
+```go
+out, report, err := vips.ScrubMetadata(input, vips.ScrubOptions{
+	StripICC: true, // also drop the embedded ICC colour profile
+})
+if err != nil {
+	return err
+}
+fmt.Println(report.RemovedKinds, report.RemovedBlocks, report.RemovedBytes)
+fmt.Println(report.Before.GPS.Present, report.After.GPS.Present)
+```
+
+`ScrubMetadata` (and `ScrubMetadataFile`, which reads a file without modifying
+it) removes metadata at the container level for JPEG, PNG and WebP without
+decoding or re-encoding pixels. Compressed image payloads stay byte-identical:
+JPEG scan data from SOS onward, PNG `IDAT` chunks and WebP image chunks
+(`VP8 `, `VP8L`, `ALPH`, `ANIM`/`ANMF`). PNG CRCs are recomputed only for
+rewritten or inserted chunks, and WebP RIFF size and VP8X metadata flags are
+updated.
+
+The zero-value `ScrubOptions` removes identifying metadata and preserves colour
+profiles and orientation:
+
+- Removed by default: JPEG APP1 EXIF/GPS, APP1 XMP (including extended XMP),
+  APP13 Photoshop/IPTC blocks (the whole APP13 Photoshop block is removed) and
+  COM comments; PNG `eXIf`, `tEXt`/`zTXt`/`iTXt` text chunks (XMP is the
+  `XML:com.adobe.xmp` keyword) and WebP `EXIF`/`XMP ` chunks.
+- Preserved by default: embedded ICC profiles (`StripICC: true` removes them,
+  including all JPEG APP2 ICC chunks) and EXIF orientation. When EXIF is removed
+  and the source orientation is non-default (2-8), a minimal EXIF block
+  containing only Orientation is written so viewers still rotate the image;
+  `DropOrientation: true` removes it instead.
+- `KeepEXIF`, `KeepXMP`, `KeepIPTC` and `KeepComments` keep those kinds instead
+  of removing them. With `KeepEXIF` and `DropOrientation`, the Orientation tag
+  is removed from IFD0 while the remaining EXIF fields stay. `KeepComments`
+  covers JPEG COM comments and PNG text chunks; PNG XMP stays governed by
+  `KeepXMP`.
+- Unrelated JPEG segments (JFIF APP0, unknown APPn, SOF/DQT/DHT), PNG ancillary
+  chunks (`pHYs`, `tIME`, ...) and WebP image chunks are preserved. A WebP
+  without a VP8X chunk is copied unchanged because it cannot carry metadata.
+
+`ScrubReport` contains `RemovedKinds` (a `MetadataKind` bitmask), removed
+block/byte counts, and header-only `Before`/`After` `MetadataReport` snapshots.
+Empty input returns `ErrEmptyInput`, undetected bytes return
+`ErrUnsupportedFormat`, and TIFF/GIF/BMP/PPM/QOI/SVG and other formats return
+`ErrUnsupportedOperation`. Malformed or truncated containers return an error
+and no output; PNG requires IHDR, IDAT and IEND, JPEG requires SOF, SOS and EOI,
+and WebP requires a complete RIFF container with an image chunk.
+
 ### Compositing and text
 
 ```go
@@ -393,7 +443,7 @@ The module is a thin public facade over one-way internal packages:
 ```text
 vips/                      public package (api, image, pipeline, options, types, errors, format, doc)
   └── internal/engine      handles, load/encode orchestration, transform pipeline, operations, probes
-        ├── internal/codec     pure-Go codecs, EXIF/metadata parsing and format capabilities
+        ├── internal/codec     pure-Go codecs, EXIF/metadata parsing/scrub and format capabilities
         ├── internal/raster    pure-Go pixel buffer, resampling, geometry, effects, compositing, text
         └── internal/core      domain model: enums, options, EXIF, errors, format sniffing
 ```
@@ -457,10 +507,11 @@ Design patterns used deliberately:
   no-op.
 - EXIF metadata is parsed for JPEG/PNG/TIFF, including GPS decimal conversion
   in `MetadataReport.GPS`, and `ProbeMetadata` reads IPTC-IIM, XMP, ICC,
-  comments, PNG text chunks and thumbnail presence from headers only. The
-  pure-Go encoders do not write EXIF or arbitrary metadata back into encoded
-  files; handle metadata fields are in-memory and stripping/writing metadata
-  blocks is not implemented yet.
+  comments, PNG text chunks and thumbnail presence from headers only.
+  `ScrubMetadata` removes collected container metadata from JPEG, PNG and WebP
+  without re-encoding pixels. The pure-Go encoders still do not write EXIF or
+  arbitrary metadata back into encoded files (JPEG orientation is the
+  exception); TIFF and GIF metadata cannot be scrubbed.
 - Text rendering uses a built-in 5x7 uppercase bitmap font instead of Pango;
   lowercase is folded to uppercase, bold/italic font names are ignored and
   only the numeric size in `TextOptions.Font` affects scaling.
@@ -489,6 +540,7 @@ go test -race ./...
 go test ./... -bench . -run '^$'
 go test -fuzz=FuzzDetectFormat -fuzztime=10s ./vips
 go test -fuzz=FuzzProbeMetadata -fuzztime=10s ./vips
+go test -fuzz=FuzzScrubMetadata -fuzztime=10s ./vips
 CGO_ENABLED=0 go test ./... -count=1
 go run ./examples/basic /tmp/out.png
 ```
