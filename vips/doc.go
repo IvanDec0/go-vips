@@ -41,6 +41,13 @@
 //	if err != nil { return err }
 //	_ = report.RemovedKinds
 //
+// For image comparison metrics and an optional diff image:
+//
+//	result, err := first.Compare(second, vips.CompareOptions{ComputeDiff: true})
+//	if err != nil { return err } // ErrCompareSizeMismatch on dimension mismatch
+//	fmt.Println(result.MAE, result.RMSE, result.PSNR, result.SSIM)
+//	if result.Diff != nil { defer result.Diff.Close() }
+//
 // For repeated outputs from the same decoded source, keep a handle:
 //
 //	img, err := vips.OpenBuffer(input)

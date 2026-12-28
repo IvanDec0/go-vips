@@ -8,6 +8,18 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Image comparison API: `Image.Compare` and the `Compare` bytes helper return a
+  `CompareResult` with `MAE`, `RMSE`, `PSNR`, single-scale luma `SSIM`,
+  `DiffPixels`, `DiffRatio`, differing-pixel `DiffBounds` and an optional RGBA
+  `Diff` image. `CompareOptions` supports per-channel `Threshold` (0-255),
+  `ComputeDiff`, `AlphaBackground` and diff colours. Images are compared in
+  canonical 8-bit RGB after grayscale expansion and alpha compositing (white
+  background by default); `PSNR` is `+Inf` for identical images, and
+  mismatched dimensions return `ErrCompareSizeMismatch` without cropping or
+  padding. Metrics stream in a single pass without per-pixel allocations;
+  inputs are not mutated and comparisons are safe for concurrent reads. Tests,
+  examples and 1024x1024 RGB benchmarks cover identical, threshold, inverted,
+  noisy and gray/RGB/RGBA cases.
 - Header-only metadata probe API: `ProbeMetadata`, `ProbeMetadataFile` and the
   structured `MetadataReport` (plus `GPS`, `IPTC`, `XMP`, `ICC` and `TextEntry`
   types). It inspects JPEG, PNG, WebP (including lossy VP8), baseline TIFF and

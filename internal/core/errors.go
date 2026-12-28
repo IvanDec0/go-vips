@@ -13,6 +13,7 @@ var (
 	ErrDimensionTooLarge    = errors.New("vips: requested dimension exceeds configured maximum")
 	ErrCGORequired          = errors.New("vips: CGo is not required by this pure-Go build")
 	ErrUnsupportedOperation = errors.New("vips: operation is not available in this build")
+	ErrCompareSizeMismatch  = errors.New("vips: image dimensions do not match")
 )
 
 // Error wraps an operation failure with the operation name and optional cause.

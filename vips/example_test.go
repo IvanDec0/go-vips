@@ -133,3 +133,49 @@ func ExampleOpenGoImage() {
 	fmt.Println(vips.DetectFormat(out), img.Size().Width, img.Size().Height)
 	// Output: jpeg 8 4
 }
+
+func ExampleCompare() {
+	result, err := vips.Compare(examplePNG(), examplePNG(), vips.CompareOptions{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(result.Width, result.Height, result.DiffPixels, result.SSIM)
+	// Output: 160 90 0 1
+}
+
+func ExampleImage_Compare() {
+	base := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+	changed := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+	white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+	for y := 0; y < 4; y++ {
+		for x := 0; x < 4; x++ {
+			base.SetNRGBA(x, y, white)
+			changed.SetNRGBA(x, y, white)
+		}
+	}
+	changed.SetNRGBA(1, 1, color.NRGBA{R: 0, G: 0, B: 0, A: 255})
+
+	first, err := vips.OpenGoImage(base)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer first.Close()
+	second, err := vips.OpenGoImage(changed)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer second.Close()
+
+	result, err := first.Compare(second, vips.CompareOptions{ComputeDiff: true})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if result.Diff != nil {
+		defer result.Diff.Close()
+	}
+	fmt.Println(result.Width, result.Height, result.DiffPixels, result.DiffBounds, result.Diff != nil)
+	fmt.Printf("%.4f %.4f %.4f\n", result.MAE, result.RMSE, result.PSNR)
+	// Output:
+	// 4 4 1 (1,1)-(2,2) true
+	// 15.9375 63.7500 12.0412
+}

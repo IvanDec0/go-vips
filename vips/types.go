@@ -361,6 +361,25 @@ type ScrubOptions = core.ScrubOptions
 // and Before/After are header-only metadata probes of the input and output.
 type ScrubReport = core.ScrubReport
 
+// CompareOptions controls thresholding, alpha compositing and diff image
+// generation for Image.Compare and Compare. The zero value compares RGB
+// channels after compositing alpha over white, counts any differing channel as
+// a changed pixel (Threshold 0) and does not allocate a diff image.
+//
+// Fields:
+//   - Threshold: largest per-channel absolute difference (0-255) still treated
+//     as equal. A pixel is changed when any compared RGB channel differs by more
+//     than Threshold. Values outside 0-255 return ErrInvalidOption.
+//   - ComputeDiff: build an RGBA diff image in CompareResult.Diff. When false,
+//     Diff is nil.
+//   - AlphaBackground: colour transparent pixels are composited over before
+//     comparison. Nil defaults to white (255, 255, 255).
+//   - DiffColor: RGB colour of changed pixels in the diff image. Nil defaults
+//     to red (255, 0, 0); changed pixels are always opaque.
+//   - DiffBackground: RGB colour of unchanged pixels in the diff image. Nil
+//     leaves unchanged pixels fully transparent (0, 0, 0, 0).
+type CompareOptions = core.CompareOptions
+
 // MemoryInfo reports memory usage statistics.
 type MemoryInfo = core.MemoryInfo
 

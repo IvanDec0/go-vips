@@ -13,6 +13,9 @@ var (
 	ErrDimensionTooLarge    = core.ErrDimensionTooLarge
 	ErrCGORequired          = core.ErrCGORequired
 	ErrUnsupportedOperation = core.ErrUnsupportedOperation
+	// ErrCompareSizeMismatch reports that two images compared with Compare have
+	// different dimensions.
+	ErrCompareSizeMismatch = core.ErrCompareSizeMismatch
 )
 
 // Error wraps an operation failure with the operation name and optional cause.

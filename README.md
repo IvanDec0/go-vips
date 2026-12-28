@@ -78,13 +78,14 @@ small, err := img.Encode(vips.Options{Width: 480, Type: vips.FormatJPEG})
 | **Metadata** | `ProbeMetadata`, `ProbeMetadataFile` (header-only, never decodes pixels; JPEG/PNG/WebP/TIFF/GIF), `MetadataReport` with EXIF, decimal GPS, IPTC-IIM, XMP, ICC presence/size/description, comments, PNG text chunks and thumbnail presence; `ScrubMetadata`, `ScrubMetadataFile` (lossless container-level metadata removal for JPEG/PNG/WebP with `ScrubOptions`, `ScrubReport` and `MetadataKind`, preserving ICC and orientation by default); `ReadMetadata`, `ReadMetadataFile`, `ReadMetadataReader`, `ReadSize`, `ReadSizeFile`, `ReadSizeReader`, `Image.Metadata`, EXIF parsing for JPEG/PNG/TIFF, `Image.Pages`, `Image.PageHeight`, `Image.Bands`, `Image.DensityX/Y`, `Image.HasAlpha`, `Image.HasProfile`, `Image.Orientation`, `Image.Interpretation`, `Image.ColourspaceSupported`, `Image.Loader`, `Image.Format`. Arbitrary fields: `Image.Fields`, `HasField`, `StringField`, `IntField`, `DoubleField`, `SetStringField`, `SetIntField`, `SetDoubleField`, `RemoveField`. |
 | **Geometry** | Width/height (single axis or forced box), aspect-aware contain/cover, crop with gravity (`Center`/`North`/`East`/`South`/`West`/`Smart`), embed with extend modes and background colour, manual and automatic EXIF orientation (mirrored orientations 2–8), flips/flops, trim, zoom, arbitrary rotation, smart crop, extract area, thumbnail pipelines. Handle helpers: `Image.Resize`, `Image.Rotate`, `Image.RotateDegrees`, `Image.Flip`, `Image.SmartCrop`, `Image.ExtractArea`, `Image.Thumbnail`, `Image.AutoOrient`, `Image.Transform`. |
 | **Effects & colour** | Gaussian blur, unsharp-mask sharpen, gamma, brightness, contrast, invert, histogram normalization, histogram equalisation, median filter, LCh modulation (`Brightness`/`Saturation`/`Hue`), grayscale/sRGB interpretation conversion and alpha flattening. |
+| **Comparison** | `Image.Compare` and the `Compare` bytes helper return a `CompareResult` with `MAE`, `RMSE`, `PSNR`, single-scale luma `SSIM`, `DiffPixels`, `DiffRatio`, differing-pixel `DiffBounds` (`image.Rectangle`) and an optional RGBA `Diff` image. `CompareOptions`: `Threshold` (per-channel tolerance 0–255), `ComputeDiff`, `AlphaBackground`, `DiffColor`, `DiffBackground`. Same-sized images are compared in canonical RGB (gray expanded, alpha composited over a configurable background); dimension mismatches return `ErrCompareSizeMismatch`. |
 | **Compositing & text** | `Image.Composite` and `Image.CompositeGravity` with all Porter-Duff and blend modes, opacity and automatic alpha handling; `TextImage` and `Image.DrawText` with a built-in 5x7 uppercase bitmap font, scaling, wrapping, alignment and colour; `Image.Join`/`JoinOptions` with direction, shim, alignment, expansion, background and band normalization. |
 | **Encoding** | JPEG, PNG, WebP (lossless VP8L), GIF, BMP, PPM/PGM/PBM/PAM, QOI and baseline TIFF. SVG is load-only and rendered by the built-in pure-Go SVG rasterizer. Encode to bytes (`Encode`/`Process`), `io.Writer` (`EncodeTo`) or file (`SaveFile`). |
 | **Go interop** | `OpenGoImage`, `EncodeGoImage`, `Decode` and `Image.ToGoImage`. |
 | **Pipeline builder** | Fluent `Pipeline` with delayed errors: `NewPipeline`, `NewPipelineFromFile`, `NewPipelineFromReader`, `NewPipelineFromGoImage`, `NewPipelineFromImage`; chain `Resize`, `Crop`, `SmartCrop`, `Rotate`, `RotateDegrees`, `Flip`, `Blur`, `Sharpen`, `Modulate`, `Equalize`, `Median`, `Composite`, `CompositeGravity`, `Join`, `DrawText`, `Transform`; finish with `Encode`, `EncodeTo`, `SaveFile`, `ToGoImage`, `Clone` and `Close`. |
 | **Options** | `Options` is a value type with fluent `With*` helpers (`WithWidth`, `WithSize`, `WithCrop`, `WithGravity`, `WithBackground`, `WithRotate`, `WithModulate`, `WithEqualize`, `WithMedian`, `WithType`, `WithQuality`, `WithCompression`, `WithSpeed`, `WithLossless`, and more) in addition to struct literals. |
 | **Probing & config** | `FormatCapabilities`, `IsLoadSupported`, `IsSaveSupported`, `TrySaveSupport`, `SupportedFormats`, `IsOperationSupported`; `Configure`, `Configuration`, `DefaultConfig`, `SetMaxDimension`, `EffectiveConcurrency`, `MemoryStats`, `Version`, `MajorVersion`, `MinorVersion`, `MicroVersion`. |
-| **Formats & errors** | `DetectFormat`, `DetectFormatName`, `FormatFromExtension`, `FormatFromLoaderName`, `ParseFormat`, `IsSVG`, `AllFormats`; format metadata (`String`, `Extension`, `MIME`). Typed `*Error` with `Op`/`Message`/`Cause` and sentinel errors compatible with `errors.Is`/`errors.As`: `ErrClosed`, `ErrEmptyInput`, `ErrUnsupportedFormat`, `ErrUnsupportedLoad`, `ErrUnsupportedSave`, `ErrUnsupportedOperation`, `ErrInvalidOption`, `ErrDimensionTooLarge`, `ErrCGORequired`. |
+| **Formats & errors** | `DetectFormat`, `DetectFormatName`, `FormatFromExtension`, `FormatFromLoaderName`, `ParseFormat`, `IsSVG`, `AllFormats`; format metadata (`String`, `Extension`, `MIME`). Typed `*Error` with `Op`/`Message`/`Cause` and sentinel errors compatible with `errors.Is`/`errors.As`: `ErrClosed`, `ErrEmptyInput`, `ErrUnsupportedFormat`, `ErrUnsupportedLoad`, `ErrUnsupportedSave`, `ErrUnsupportedOperation`, `ErrInvalidOption`, `ErrDimensionTooLarge`, `ErrCGORequired`, `ErrCompareSizeMismatch`. |
 
 ## Recipes
 
@@ -293,6 +294,62 @@ Empty input returns `ErrEmptyInput`, undetected bytes return
 and no output; PNG requires IHDR, IDAT and IEND, JPEG requires SOF, SOS and EOI,
 and WebP requires a complete RIFF container with an image chunk.
 
+### Image comparison and diff
+
+```go
+first, err := vips.OpenFile("before.png")
+if err != nil {
+	return err
+}
+defer first.Close()
+second, err := vips.OpenFile("after.png")
+if err != nil {
+	return err
+}
+defer second.Close()
+
+result, err := first.Compare(second, vips.CompareOptions{
+	Threshold:   8,    // per-channel tolerance, 0-255
+	ComputeDiff: true, // allocate result.Diff
+})
+if err != nil {
+	return err // ErrCompareSizeMismatch when the dimensions differ
+}
+if result.Diff != nil {
+	defer result.Diff.Close()
+	_ = result.Diff.SaveFile("diff.png", vips.Options{Type: vips.FormatPNG})
+}
+if result.DiffPixels > 0 {
+	fmt.Println(result.MAE, result.RMSE, result.PSNR, result.SSIM)
+	fmt.Println(result.DiffPixels, result.DiffRatio, result.DiffBounds)
+}
+```
+
+`Compare` (encoded bytes, decoded with shared load options) and
+`Image.Compare` compare same-sized images without cropping or padding;
+different dimensions return `ErrCompareSizeMismatch`. Comparison is performed
+in 8-bit sRGB RGB: grayscale is expanded to `R=G=B` and alpha is composited
+over `AlphaBackground` (white when nil) with
+`round((channel*alpha + background*(255-alpha))/255)`, so visually identical
+composites compare equal and alpha is not scored as a separate channel. Inputs
+are not mutated and comparisons are safe for concurrent reads.
+
+- `MAE` and `RMSE` average absolute and squared differences over all
+  `width*height*3` RGB channel samples, in 0–255 units.
+- `PSNR` is `10*log10(255^2/MSE)` in dB; identical images report `+Inf`.
+- `SSIM` is single-scale luma SSIM over `0.299R + 0.587G + 0.114B` with an
+  11×11 normalized Gaussian window (sigma 1.5, border replication) and
+  `C1 = (0.01*255)^2`, `C2 = (0.03*255)^2`; identical images report 1 and values
+  stay in `[-1, 1]`.
+- A pixel counts in `DiffPixels` when its largest absolute RGB channel
+  difference is greater than `Threshold` (0 counts any difference);
+  `DiffRatio` is `DiffPixels / (width*height)` and `DiffBounds` is an
+  `image.Rectangle` around those pixels (empty when none).
+- `ComputeDiff` builds `result.Diff`, an RGBA image with changed pixels opaque
+  in `DiffColor` (red by default) and unchanged pixels in `DiffBackground`
+  (transparent by default). The caller owns and `Close`s it; without
+  `ComputeDiff`, `Diff` is nil and no diff buffer is allocated.
+
 ### Compositing and text
 
 ```go
@@ -408,6 +465,9 @@ is reported by `EffectiveConcurrency` and retained in `Configuration`.
   `Median`, `Modulate *Modulate`, `Gamma`, `Brightness`, `Contrast`.
 - Encoding: `Type Format`, `Quality` (0 → default 75), `Compression` (PNG,
   0 → default 6), `Interlace`, `Lossless`, `Palette`, `Speed`.
+- Comparison (`CompareOptions`): `Threshold` (per-channel tolerance 0–255),
+  `ComputeDiff`, `AlphaBackground *Color`, `DiffColor *Color`,
+  `DiffBackground *Color`.
 
 `Speed`, `Interlace`, `Lossless` and `Palette` are accepted for API
 compatibility; the standard-library encoders use the quality/compression
@@ -523,6 +583,9 @@ Design patterns used deliberately:
   BITFIELDS compression are unsupported.
 - PNG palette quantisation, JPEG progressive/interlaced encoding and encoder
   effort controls are not implemented by the standard-library encoders.
+- Image comparison implements single-scale luma SSIM (11×11 Gaussian window,
+  sigma 1.5, border replication) and RGB-only metrics after alpha compositing;
+  it does not offer multi-scale SSIM or per-channel breakdowns.
 - SmartCrop uses a gradient-energy saliency map rather than libvips' exact
   attention model.
 - `Version` returns the pure-Go engine version; `MajorVersion`,
