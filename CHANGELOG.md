@@ -4,6 +4,30 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Header-only metadata probe API: `ProbeMetadata`, `ProbeMetadataFile` and the
+  structured `MetadataReport` (plus `GPS`, `IPTC`, `XMP`, `ICC` and `TextEntry`
+  types). It inspects JPEG, PNG, WebP (including lossy VP8), baseline TIFF and
+  GIF headers without decoding pixel payloads, reporting dimensions, EXIF
+  fields, decimal GPS coordinates, IPTC-IIM fields, XMP presence/raw XML, ICC
+  presence/size/description, comments, PNG text chunks, orientation, thumbnail
+  presence and WebP VP8X flags. Metadata blocks, IFD entries, chunk counts and
+  compressed text are bounded; truncated pixel data after valid headers still
+  yields a partial report.
+- EXIF fields for image description, artist, copyright and interoperability
+  (R98/version) are now parsed, and a new `ProbeMetadata` test suite, fuzz
+  target and benchmarks cover generated fixtures for every supported format.
+
+### Fixed
+
+- EXIF GPS latitude/longitude are now parsed as RATIONAL[3] values instead of
+  raw bytes, `GPSAltitudeRef` is parsed from its BYTE value, and
+  `ReadMetadata` exposes the corrected rational strings while
+  `MetadataReport.GPS` provides signed decimal degrees, refs and altitude.
+
 ## [v0.3.1] - 2026-12-22
 
 ### Fixed

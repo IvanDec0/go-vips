@@ -136,6 +136,32 @@ func ReadMetadata(data []byte, options ...LoadOption) (ImageMetadata, error) {
 	return engine.ReadMetadata(data, options...)
 }
 
+// ProbeMetadata inspects container headers and metadata blocks without
+// decoding pixel data. It supports JPEG (SOF dimensions, EXIF including GPS
+// decimals and thumbnail presence, XMP, IPTC-IIM, ICC and COM comments), PNG
+// (IHDR dimensions, eXIf, text chunks, XMP, iCCP), WebP (VP8X/VP8/VP8L
+// dimensions, EXIF, XMP, ICCP), TIFF (IFD0/ExifIFD/GPS, XMP, IPTC, ICC) and
+// GIF (screen dimensions, comments and XMP). Width and Height are zero when
+// the inspected headers do not carry dimensions. Truncated trailing chunks or
+// missing pixel data after valid headers still return a bounded partial report.
+//
+// Metadata blocks, chunk counts, IFD entries and compressed text are bounded;
+// oversized blocks are truncated and flagged instead of allocating unbounded
+// memory. Empty input returns ErrEmptyInput, undetected input returns
+// ErrUnsupportedFormat, detected formats without a header probe return
+// ErrUnsupportedOperation, and invalid or truncated essential container
+// headers return an error.
+func ProbeMetadata(data []byte) (*MetadataReport, error) {
+	return engine.ProbeMetadata(data)
+}
+
+// ProbeMetadataFile reads an image file and returns a header-only metadata
+// report without decoding pixel data. See ProbeMetadata for supported formats
+// and bounds.
+func ProbeMetadataFile(path string) (*MetadataReport, error) {
+	return engine.ProbeMetadataFile(path)
+}
+
 // ReadMetadataReader reads header metadata from an io.Reader.
 func ReadMetadataReader(r io.Reader, options ...LoadOption) (ImageMetadata, error) {
 	return engine.ReadMetadataReader(r, options...)

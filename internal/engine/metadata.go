@@ -2,6 +2,8 @@ package engine
 
 import (
 	"io"
+	"os"
+	"strings"
 
 	"github.com/IvanDec0/go-vips/internal/codec"
 	"github.com/IvanDec0/go-vips/internal/core"
@@ -128,6 +130,28 @@ func ReadMetadata(data []byte, options ...core.LoadOption) (core.ImageMetadata, 
 		return core.ImageMetadata{}, err
 	}
 	return metadataFromDecoded(decoded), nil
+}
+
+// ProbeMetadata returns a structured header-only metadata report for encoded
+// bytes without decoding pixel data.
+func ProbeMetadata(data []byte) (*core.MetadataReport, error) {
+	if len(data) == 0 {
+		return nil, core.NewError("probe metadata", "", core.ErrEmptyInput)
+	}
+	return codec.ProbeMetadata(data)
+}
+
+// ProbeMetadataFile reads an image file and returns a header-only metadata
+// report without decoding pixel data.
+func ProbeMetadataFile(path string) (*core.MetadataReport, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, core.NewError("probe metadata", "path is empty", core.ErrInvalidOption)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, core.NewError("probe metadata", err.Error(), nil)
+	}
+	return ProbeMetadata(data)
 }
 
 // ReadMetadataReader reads header metadata from an io.Reader.

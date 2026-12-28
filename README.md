@@ -75,7 +75,7 @@ small, err := img.Encode(vips.Options{Width: 480, Type: vips.FormatJPEG})
 | Area | Highlights |
 | --- | --- |
 | **Loading** | Buffers (`OpenBuffer`), files (`OpenFile`), readers (`OpenReader`), Go images (`OpenGoImage`), SVG (`FormatSVG`), and one-shot `Transform`, `TransformFile`, `TransformReader`, `Convert`, `ConvertFile`, `AutoOrient`, `Extract`, `Thumbnail`, `ThumbnailFile`, `ThumbnailReader`, `Resize`. Per-call `LoadOption`s: `WithAccess`, `WithFailOn`, `WithShrinkOnLoad`, `WithPage`, `WithLoaderOptions` (`shrink`, `page`, `scale`, `dpi`). |
-| **Metadata** | `ReadMetadata`, `ReadMetadataFile`, `ReadMetadataReader`, `ReadSize`, `ReadSizeFile`, `ReadSizeReader`, `Image.Metadata`, EXIF parsing for JPEG/PNG/TIFF, `Image.Pages`, `Image.PageHeight`, `Image.Bands`, `Image.DensityX/Y`, `Image.HasAlpha`, `Image.HasProfile`, `Image.Orientation`, `Image.Interpretation`, `Image.ColourspaceSupported`, `Image.Loader`, `Image.Format`. Arbitrary fields: `Image.Fields`, `HasField`, `StringField`, `IntField`, `DoubleField`, `SetStringField`, `SetIntField`, `SetDoubleField`, `RemoveField`. |
+| **Metadata** | `ProbeMetadata`, `ProbeMetadataFile` (header-only, never decodes pixels; JPEG/PNG/WebP/TIFF/GIF), `MetadataReport` with EXIF, decimal GPS, IPTC-IIM, XMP, ICC presence/size/description, comments, PNG text chunks and thumbnail presence; `ReadMetadata`, `ReadMetadataFile`, `ReadMetadataReader`, `ReadSize`, `ReadSizeFile`, `ReadSizeReader`, `Image.Metadata`, EXIF parsing for JPEG/PNG/TIFF, `Image.Pages`, `Image.PageHeight`, `Image.Bands`, `Image.DensityX/Y`, `Image.HasAlpha`, `Image.HasProfile`, `Image.Orientation`, `Image.Interpretation`, `Image.ColourspaceSupported`, `Image.Loader`, `Image.Format`. Arbitrary fields: `Image.Fields`, `HasField`, `StringField`, `IntField`, `DoubleField`, `SetStringField`, `SetIntField`, `SetDoubleField`, `RemoveField`. |
 | **Geometry** | Width/height (single axis or forced box), aspect-aware contain/cover, crop with gravity (`Center`/`North`/`East`/`South`/`West`/`Smart`), embed with extend modes and background colour, manual and automatic EXIF orientation (mirrored orientations 2–8), flips/flops, trim, zoom, arbitrary rotation, smart crop, extract area, thumbnail pipelines. Handle helpers: `Image.Resize`, `Image.Rotate`, `Image.RotateDegrees`, `Image.Flip`, `Image.SmartCrop`, `Image.ExtractArea`, `Image.Thumbnail`, `Image.AutoOrient`, `Image.Transform`. |
 | **Effects & colour** | Gaussian blur, unsharp-mask sharpen, gamma, brightness, contrast, invert, histogram normalization, histogram equalisation, median filter, LCh modulation (`Brightness`/`Saturation`/`Hue`), grayscale/sRGB interpretation conversion and alpha flattening. |
 | **Compositing & text** | `Image.Composite` and `Image.CompositeGravity` with all Porter-Duff and blend modes, opacity and automatic alpha handling; `TextImage` and `Image.DrawText` with a built-in 5x7 uppercase bitmap font, scaling, wrapping, alignment and colour; `Image.Join`/`JoinOptions` with direction, shim, alignment, expansion, background and band normalization. |
@@ -213,6 +213,35 @@ metadata has been stripped). Auto-orientation physically rotates/flips the
 pixels and clears the stale orientation fields, so the output is never rotated
 twice by viewers. EXIF is parsed from JPEG APP1, PNG `eXIf` chunks and TIFF
 tags; the pure-Go encoders do not write EXIF back.
+
+For a privacy inspector or scrubber that must not decode pixels, use the
+header-only probe:
+
+```go
+report, err := vips.ProbeMetadata(input) // or vips.ProbeMetadataFile(path)
+if err != nil {
+	return err
+}
+fmt.Println(report.Format, report.Width, report.Height)
+fmt.Println(report.GPS.Latitude, report.GPS.Longitude) // decimal degrees (S/W negative)
+fmt.Println(report.EXIF.Make, report.IPTC.Caption, report.XMP.Present, report.ICC.Size)
+```
+
+`ProbeMetadata` only walks container headers, segments, chunks and IFDs; it
+never decodes pixel payloads, so files with truncated pixel data after valid
+headers still report their metadata. It supports JPEG (SOF dimensions, EXIF
+including GPS decimals and IFD1 thumbnail presence, XMP, IPTC-IIM in APP13,
+multi-segment ICC in APP2, COM comments), PNG (IHDR dimensions, `eXIf`, XMP and
+other `tEXt`/`zTXt`/`iTXt` chunks, `iCCP`), WebP RIFF containers (VP8X/VP8/VP8L
+dimensions, VP8X flags, EXIF, XMP, ICCP, including lossy VP8 files), baseline
+TIFF (IFD0/ExifIFD/GPS, tags 700/33723/34675) and GIF (screen dimensions,
+comment extensions and XMP application extensions). `ProbeMetadata` returns a
+typed error for empty input, undetected formats, detected formats without a
+header probe, or invalid/truncated essential headers; trailing truncation after
+valid headers returns a bounded partial report. Metadata blocks, IFD entries,
+chunk counts and compressed text are capped (for example XMP 1 MiB, PNG text
+256 KiB, ICC 4 MiB, comments 64 KiB) and oversized data is truncated and
+flagged rather than allocated without bound.
 
 ### Compositing and text
 
@@ -426,9 +455,12 @@ Design patterns used deliberately:
 - ICC profile transforms are not implemented; `HasProfile` reports false,
   `InputICC`/`OutputICC` return `ErrUnsupportedOperation` and `NoProfile` is a
   no-op.
-- EXIF metadata is parsed for JPEG/PNG/TIFF, but the pure-Go encoders do not
-  write EXIF or arbitrary metadata back into encoded files. Handle metadata
-  fields are in-memory.
+- EXIF metadata is parsed for JPEG/PNG/TIFF, including GPS decimal conversion
+  in `MetadataReport.GPS`, and `ProbeMetadata` reads IPTC-IIM, XMP, ICC,
+  comments, PNG text chunks and thumbnail presence from headers only. The
+  pure-Go encoders do not write EXIF or arbitrary metadata back into encoded
+  files; handle metadata fields are in-memory and stripping/writing metadata
+  blocks is not implemented yet.
 - Text rendering uses a built-in 5x7 uppercase bitmap font instead of Pango;
   lowercase is folded to uppercase, bold/italic font names are ignored and
   only the numeric size in `TextOptions.Font` affects scaling.
@@ -456,6 +488,7 @@ go test ./... -count=1
 go test -race ./...
 go test ./... -bench . -run '^$'
 go test -fuzz=FuzzDetectFormat -fuzztime=10s ./vips
+go test -fuzz=FuzzProbeMetadata -fuzztime=10s ./vips
 CGO_ENABLED=0 go test ./... -count=1
 go run ./examples/basic /tmp/out.png
 ```

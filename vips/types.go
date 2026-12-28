@@ -289,6 +289,28 @@ type ImageMetadata = core.ImageMetadata
 // EXIF contains the common EXIF fields parsed from the image.
 type EXIF = core.EXIF
 
+// MetadataReport is a structured header-only metadata report produced by
+// ProbeMetadata. Width and Height are derived from container headers and are
+// zero when dimensions cannot be derived without decoding pixels.
+type MetadataReport = core.MetadataReport
+
+// GPS holds decimal GPS coordinates parsed from EXIF. Present is true when GPS
+// tags were present, including zero coordinates. Latitude and Longitude are
+// signed decimal degrees (south/west are negative); Altitude is in metres.
+type GPS = core.GPS
+
+// IPTC holds common IPTC-IIM metadata fields.
+type IPTC = core.IPTC
+
+// XMP holds an embedded XMP packet (raw XML, bounded by the probe).
+type XMP = core.XMP
+
+// ICC describes an embedded ICC profile (presence, size and description).
+type ICC = core.ICC
+
+// TextEntry is a PNG text chunk (tEXt, zTXt or iTXt) other than XMP.
+type TextEntry = core.TextEntry
+
 // MemoryInfo reports memory usage statistics.
 type MemoryInfo = core.MemoryInfo
 

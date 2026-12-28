@@ -25,6 +25,15 @@ func examplePNG() []byte {
 	return buffer.Bytes()
 }
 
+func ExampleProbeMetadata() {
+	report, err := vips.ProbeMetadata(examplePNG())
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(report.Format, report.Width, report.Height, report.XMP.Present)
+	// Output: png 160 90 false
+}
+
 func ExampleTransform() {
 	out, err := vips.Transform(examplePNG(), vips.Options{
 		Width:   80,

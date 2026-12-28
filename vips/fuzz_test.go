@@ -6,6 +6,43 @@ import (
 	"github.com/IvanDec0/go-vips/vips"
 )
 
+func FuzzProbeMetadata(f *testing.F) {
+	for _, seed := range probeFuzzSeeds() {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		report, err := vips.ProbeMetadata(data)
+		if err != nil {
+			if report != nil {
+				t.Fatalf("report returned alongside error: %v", err)
+			}
+			return
+		}
+		if report == nil {
+			t.Fatal("nil report without error")
+		}
+		if report.Format == vips.FormatUnknown {
+			t.Fatal("successful report has unknown format")
+		}
+		if report.Width < 0 || report.Height < 0 {
+			t.Fatalf("negative dimensions %dx%d", report.Width, report.Height)
+		}
+		if len(report.XMP.XML) > 1<<20 {
+			t.Fatalf("XMP XML length %d exceeds cap", len(report.XMP.XML))
+		}
+		for _, comment := range report.Comments {
+			if len(comment) > 64<<10 {
+				t.Fatalf("comment length %d exceeds cap", len(comment))
+			}
+		}
+		for _, entry := range report.Text {
+			if len(entry.Text) > 256<<10 {
+				t.Fatalf("text entry length %d exceeds cap", len(entry.Text))
+			}
+		}
+	})
+}
+
 func FuzzDetectFormat(f *testing.F) {
 	f.Add([]byte{0xFF, 0xD8, 0xFF, 0xE0})
 	f.Add([]byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A})
