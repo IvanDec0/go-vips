@@ -16,6 +16,10 @@ var (
 	// ErrCompareSizeMismatch reports that two images compared with Compare have
 	// different dimensions.
 	ErrCompareSizeMismatch = core.ErrCompareSizeMismatch
+	// ErrMetadataTooLarge reports that a metadata value or block exceeds a
+	// format-specific limit (for example a JPEG APP1 XMP segment, a PNG chunk
+	// or the probe XMP size cap).
+	ErrMetadataTooLarge = core.ErrMetadataTooLarge
 )
 
 // Error wraps an operation failure with the operation name and optional cause.

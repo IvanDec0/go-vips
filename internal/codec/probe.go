@@ -21,20 +21,31 @@ func ProbeMetadata(data []byte) (*core.MetadataReport, error) {
 	if format == core.FormatUnknown {
 		return nil, core.NewError("probe metadata", "", core.ErrUnsupportedFormat)
 	}
+	var (
+		report *core.MetadataReport
+		err    error
+	)
 	switch format {
 	case core.FormatJPEG:
-		return probeJPEG(data)
+		report, err = probeJPEG(data)
 	case core.FormatPNG:
-		return probePNG(data)
+		report, err = probePNG(data)
 	case core.FormatWebP:
-		return probeWebP(data)
+		report, err = probeWebP(data)
 	case core.FormatTIFF:
-		return probeTIFF(data)
+		report, err = probeTIFF(data)
 	case core.FormatGIF:
-		return probeGIF(data)
+		report, err = probeGIF(data)
 	default:
 		return nil, core.NewError("probe metadata", "format "+format.String()+" metadata probe is not supported", core.ErrUnsupportedOperation)
 	}
+	if err != nil {
+		return nil, err
+	}
+	if report != nil {
+		report.Warnings = metadataWarnings(report)
+	}
+	return report, nil
 }
 
 func boundedDimension(value uint32) int {
@@ -71,6 +82,7 @@ func setXMPData(report *core.MetadataReport, raw []byte, truncated bool) {
 	}
 	if report.XMP.XML == "" && len(raw) > 0 {
 		report.XMP.XML = string(raw)
+		parseXMPDescriptive(raw).applyTo(&report.XMP)
 	}
 }
 

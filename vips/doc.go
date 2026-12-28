@@ -41,6 +41,13 @@
 //	if err != nil { return err }
 //	_ = report.RemovedKinds
 //
+// For bounded descriptive metadata editing (XMP, plus IPTC-IIM in JPEG):
+//
+//	title := "Sunset"
+//	out, report, err := vips.EditMetadata(input, vips.MetadataEdit{Title: &title})
+//	if err != nil { return err }
+//	_ = report.XMP.Title
+//
 // For image comparison metrics and an optional diff image:
 //
 //	result, err := first.Compare(second, vips.CompareOptions{ComputeDiff: true})

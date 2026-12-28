@@ -75,7 +75,7 @@ small, err := img.Encode(vips.Options{Width: 480, Type: vips.FormatJPEG})
 | Area | Highlights |
 | --- | --- |
 | **Loading** | Buffers (`OpenBuffer`), files (`OpenFile`), readers (`OpenReader`), Go images (`OpenGoImage`), SVG (`FormatSVG`), and one-shot `Transform`, `TransformFile`, `TransformReader`, `Convert`, `ConvertFile`, `AutoOrient`, `Extract`, `Thumbnail`, `ThumbnailFile`, `ThumbnailReader`, `Resize`. Per-call `LoadOption`s: `WithAccess`, `WithFailOn`, `WithShrinkOnLoad`, `WithPage`, `WithLoaderOptions` (`shrink`, `page`, `scale`, `dpi`). |
-| **Metadata** | `ProbeMetadata`, `ProbeMetadataFile` (header-only, never decodes pixels; JPEG/PNG/WebP/TIFF/GIF), `MetadataReport` with EXIF, decimal GPS, IPTC-IIM, XMP, ICC presence/size/description, comments, PNG text chunks and thumbnail presence; `ScrubMetadata`, `ScrubMetadataFile` (lossless container-level metadata removal for JPEG/PNG/WebP with `ScrubOptions`, `ScrubReport` and `MetadataKind`, preserving ICC and orientation by default); `ReadMetadata`, `ReadMetadataFile`, `ReadMetadataReader`, `ReadSize`, `ReadSizeFile`, `ReadSizeReader`, `Image.Metadata`, EXIF parsing for JPEG/PNG/TIFF, `Image.Pages`, `Image.PageHeight`, `Image.Bands`, `Image.DensityX/Y`, `Image.HasAlpha`, `Image.HasProfile`, `Image.Orientation`, `Image.Interpretation`, `Image.ColourspaceSupported`, `Image.Loader`, `Image.Format`. Arbitrary fields: `Image.Fields`, `HasField`, `StringField`, `IntField`, `DoubleField`, `SetStringField`, `SetIntField`, `SetDoubleField`, `RemoveField`. |
+| **Metadata** | `ProbeMetadata`, `ProbeMetadataFile` (header-only, never decodes pixels; JPEG/PNG/WebP/TIFF/GIF), `MetadataReport` with EXIF, decimal GPS, IPTC-IIM, XMP (raw packet plus parsed Creator/Copyright/Title/Description/Keywords/DateCreated/DateModified), ICC presence/size/description, comments, PNG text chunks and thumbnail presence; `ScrubMetadata`, `ScrubMetadataFile` (lossless container-level metadata removal for JPEG/PNG/WebP with `ScrubOptions`, `ScrubReport` and `MetadataKind`, preserving ICC and orientation by default); `EditMetadata`, `EditMetadataFile` (lossless descriptive metadata editing for JPEG/PNG/WebP via canonical XMP and JPEG IPTC-IIM with `MetadataEdit` and `MetadataReport.Warnings`, preserving EXIF/GPS/ICC/pixels); `ReadMetadata`, `ReadMetadataFile`, `ReadMetadataReader`, `ReadSize`, `ReadSizeFile`, `ReadSizeReader`, `Image.Metadata`, EXIF parsing for JPEG/PNG/TIFF, `Image.Pages`, `Image.PageHeight`, `Image.Bands`, `Image.DensityX/Y`, `Image.HasAlpha`, `Image.HasProfile`, `Image.Orientation`, `Image.Interpretation`, `Image.ColourspaceSupported`, `Image.Loader`, `Image.Format`. Arbitrary fields: `Image.Fields`, `HasField`, `StringField`, `IntField`, `DoubleField`, `SetStringField`, `SetIntField`, `SetDoubleField`, `RemoveField`. |
 | **Geometry** | Width/height (single axis or forced box), aspect-aware contain/cover, crop with gravity (`Center`/`North`/`East`/`South`/`West`/`Smart`), embed with extend modes and background colour, manual and automatic EXIF orientation (mirrored orientations 2–8), flips/flops, trim, zoom, arbitrary rotation, smart crop, extract area, thumbnail pipelines. Handle helpers: `Image.Resize`, `Image.Rotate`, `Image.RotateDegrees`, `Image.Flip`, `Image.SmartCrop`, `Image.ExtractArea`, `Image.Thumbnail`, `Image.AutoOrient`, `Image.Transform`. |
 | **Effects & colour** | Gaussian blur, unsharp-mask sharpen, gamma, brightness, contrast, invert, histogram normalization, histogram equalisation, median filter, LCh modulation (`Brightness`/`Saturation`/`Hue`), grayscale/sRGB interpretation conversion and alpha flattening. |
 | **Comparison** | `Image.Compare` and the `Compare` bytes helper return a `CompareResult` with `MAE`, `RMSE`, `PSNR`, single-scale luma `SSIM`, `DiffPixels`, `DiffRatio`, differing-pixel `DiffBounds` (`image.Rectangle`) and an optional RGBA `Diff` image. `CompareOptions`: `Threshold` (per-channel tolerance 0–255), `ComputeDiff`, `AlphaBackground`, `DiffColor`, `DiffBackground`. Same-sized images are compared in canonical RGB (gray expanded, alpha composited over a configurable background); dimension mismatches return `ErrCompareSizeMismatch`. |
@@ -85,7 +85,7 @@ small, err := img.Encode(vips.Options{Width: 480, Type: vips.FormatJPEG})
 | **Pipeline builder** | Fluent `Pipeline` with delayed errors: `NewPipeline`, `NewPipelineFromFile`, `NewPipelineFromReader`, `NewPipelineFromGoImage`, `NewPipelineFromImage`; chain `Resize`, `Crop`, `SmartCrop`, `Rotate`, `RotateDegrees`, `Flip`, `Blur`, `Sharpen`, `Modulate`, `Equalize`, `Median`, `Composite`, `CompositeGravity`, `Join`, `DrawText`, `Transform`; finish with `Encode`, `EncodeTo`, `SaveFile`, `ToGoImage`, `Clone` and `Close`. |
 | **Options** | `Options` is a value type with fluent `With*` helpers (`WithWidth`, `WithSize`, `WithCrop`, `WithGravity`, `WithBackground`, `WithRotate`, `WithModulate`, `WithEqualize`, `WithMedian`, `WithType`, `WithQuality`, `WithCompression`, `WithSpeed`, `WithLossless`, and more) in addition to struct literals. |
 | **Probing & config** | `FormatCapabilities`, `IsLoadSupported`, `IsSaveSupported`, `TrySaveSupport`, `SupportedFormats`, `IsOperationSupported`; `Configure`, `Configuration`, `DefaultConfig`, `SetMaxDimension`, `EffectiveConcurrency`, `MemoryStats`, `Version`, `MajorVersion`, `MinorVersion`, `MicroVersion`. |
-| **Formats & errors** | `DetectFormat`, `DetectFormatName`, `FormatFromExtension`, `FormatFromLoaderName`, `ParseFormat`, `IsSVG`, `AllFormats`; format metadata (`String`, `Extension`, `MIME`). Typed `*Error` with `Op`/`Message`/`Cause` and sentinel errors compatible with `errors.Is`/`errors.As`: `ErrClosed`, `ErrEmptyInput`, `ErrUnsupportedFormat`, `ErrUnsupportedLoad`, `ErrUnsupportedSave`, `ErrUnsupportedOperation`, `ErrInvalidOption`, `ErrDimensionTooLarge`, `ErrCGORequired`, `ErrCompareSizeMismatch`. |
+| **Formats & errors** | `DetectFormat`, `DetectFormatName`, `FormatFromExtension`, `FormatFromLoaderName`, `ParseFormat`, `IsSVG`, `AllFormats`; format metadata (`String`, `Extension`, `MIME`). Typed `*Error` with `Op`/`Message`/`Cause` and sentinel errors compatible with `errors.Is`/`errors.As`: `ErrClosed`, `ErrEmptyInput`, `ErrUnsupportedFormat`, `ErrUnsupportedLoad`, `ErrUnsupportedSave`, `ErrUnsupportedOperation`, `ErrInvalidOption`, `ErrDimensionTooLarge`, `ErrCGORequired`, `ErrCompareSizeMismatch`, `ErrMetadataTooLarge`. |
 
 ## Recipes
 
@@ -293,6 +293,77 @@ Empty input returns `ErrEmptyInput`, undetected bytes return
 `ErrUnsupportedOperation`. Malformed or truncated containers return an error
 and no output; PNG requires IHDR, IDAT and IEND, JPEG requires SOF, SOS and EOI,
 and WebP requires a complete RIFF container with an image chunk.
+
+### Metadata editing
+
+```go
+title := "Sunset over the bay"
+creator := "Ada Lovelace"
+copyright := "© 2026 Ada"
+keywords := []string{"sunset", "landscape"}
+created := "2026-12-28T10:00:00Z"
+
+out, report, err := vips.EditMetadata(input, vips.MetadataEdit{
+	Title:       &title,
+	Creator:     &creator,
+	Copyright:   &copyright,
+	Keywords:    &keywords,
+	DateCreated: &created,
+})
+if err != nil {
+	return err
+}
+fmt.Println(report.XMP.Title, report.XMP.Creator, report.XMP.Keywords)
+fmt.Println(report.IPTC.Title, report.IPTC.Byline) // JPEG also writes IPTC-IIM
+fmt.Println(report.Warnings)                      // conflicting EXIF fields left untouched
+```
+
+`EditMetadata` and `EditMetadataFile` update bounded descriptive metadata at
+the container level for JPEG, PNG and WebP without decoding or re-encoding
+pixels. Each `MetadataEdit` field is optional: a nil pointer leaves the current
+value unchanged, a non-nil pointer sets it, and a pointer to an empty string
+clears it. `Keywords` points to the complete replacement list, so a pointer to
+an empty slice clears keywords. An all-nil edit is a validated no-op returning
+a copy of the input; applying the same edit twice produces identical bytes and
+the returned `MetadataReport` is the re-probed output (plus any `Warnings`).
+
+| Field | XMP | IPTC-IIM (JPEG only) | EXIF (untouched) |
+| --- | --- | --- | --- |
+| `Creator` | `dc:creator` | Byline 2:80 | Artist 0x013B |
+| `Copyright` | `dc:rights` | Copyright Notice 2:116 | Copyright 0x8298 |
+| `Title` | `dc:title` | Object Name 2:05 | — |
+| `Description` | `dc:description` | Caption/Abstract 2:120 | ImageDescription 0x010E |
+| `Keywords` | `dc:subject` (Bag) | Keywords 2:25 (repeated) | — |
+| `DateCreated` | `xmp:CreateDate` | Date Created 2:55 (`CCYYMMDD`) | DateTimeOriginal 0x9003 / DateTime 0x0132 |
+| `DateModified` | `xmp:ModifyDate` | — | — |
+
+XMP is written to the standard slot for each format: JPEG APP1
+(`http://ns.adobe.com/xap/1.0/`), PNG `iTXt` keyword `XML:com.adobe.xmp`, and
+WebP `XMP ` plus the VP8X XMP feature flag (a VP8X chunk is created when absent
+and dimensions/alpha can be derived). The generated packet is valid RDF/XML
+with XML-escaped values, a fixed sorted field order and deterministic bytes.
+An XMP edit rewrites the packet with the supported descriptive fields: fields
+not mentioned in `MetadataEdit` are carried over when parseable from the old
+packet, unknown XMP properties are not preserved, and when no supported fields
+remain the XMP block is removed. In JPEG, IPTC-IIM is merged into Photoshop
+resource 0x0404 in APP13, preserving other Photoshop 8BIM resources and all
+unedited IPTC datasets (edited datasets are appended canonically). Date edits
+must be ISO 8601 dates or date-times; dates are stored as supplied in XMP and
+converted to `CCYYMMDD` for IPTC.
+
+Compressed image payloads stay byte-identical: JPEG scan data from SOS onward,
+PNG `IDAT` chunks and WebP image chunks (`VP8 `, `VP8L`, `ALPH`, `ANIM`/`ANMF`).
+Existing EXIF/GPS, ICC profiles, JPEG COM comments, PNG text chunks other than
+XMP, unrelated container segments/chunks and unknown Photoshop resources are
+copied byte-for-byte; EXIF is not rewritten in this API, and conflicting EXIF
+descriptive values are reported in `MetadataReport.Warnings`. PNG CRCs for
+rewritten chunks, JPEG APP1/APP13 lengths and WebP RIFF size/padding are
+recomputed. Empty input returns `ErrEmptyInput`, undetected bytes return
+`ErrUnsupportedFormat`, unsupported formats (TIFF, GIF, BMP, PPM, QOI, SVG, …)
+return `ErrUnsupportedOperation`, invalid values/dates return `ErrInvalidOption`,
+and values or blocks exceeding format limits (field/keyword bounds, JPEG APP1
+or APP13 segment limits, PNG/WebP XMP 1 MiB cap, RIFF size) return
+`ErrMetadataTooLarge`. Malformed or truncated containers fail without output.
 
 ### Image comparison and diff
 
@@ -566,12 +637,16 @@ Design patterns used deliberately:
   `InputICC`/`OutputICC` return `ErrUnsupportedOperation` and `NoProfile` is a
   no-op.
 - EXIF metadata is parsed for JPEG/PNG/TIFF, including GPS decimal conversion
-  in `MetadataReport.GPS`, and `ProbeMetadata` reads IPTC-IIM, XMP, ICC,
-  comments, PNG text chunks and thumbnail presence from headers only.
-  `ScrubMetadata` removes collected container metadata from JPEG, PNG and WebP
-  without re-encoding pixels. The pure-Go encoders still do not write EXIF or
-  arbitrary metadata back into encoded files (JPEG orientation is the
-  exception); TIFF and GIF metadata cannot be scrubbed.
+  in `MetadataReport.GPS`, and `ProbeMetadata` reads IPTC-IIM, XMP (including
+  parsed descriptive fields), ICC, comments, PNG text chunks and thumbnail
+  presence from headers only. `ScrubMetadata` removes collected container
+  metadata from JPEG, PNG and WebP without re-encoding pixels. `EditMetadata`
+  writes descriptive XMP fields (and IPTC-IIM in JPEG) without touching pixels
+  or EXIF/GPS/ICC, but EXIF editing and arbitrary XMP property preservation are
+  not implemented; unknown XMP properties are dropped when XMP is rewritten,
+  and TIFF/GIF metadata cannot be scrubbed or edited. The pure-Go encoders
+  still do not write EXIF or arbitrary metadata back into encoded files
+  (JPEG orientation is the exception).
 - Text rendering uses a built-in 5x7 uppercase bitmap font instead of Pango;
   lowercase is folded to uppercase, bold/italic font names are ignored and
   only the numeric size in `TextOptions.Font` affects scaling.
@@ -604,6 +679,7 @@ go test ./... -bench . -run '^$'
 go test -fuzz=FuzzDetectFormat -fuzztime=10s ./vips
 go test -fuzz=FuzzProbeMetadata -fuzztime=10s ./vips
 go test -fuzz=FuzzScrubMetadata -fuzztime=10s ./vips
+go test -fuzz=FuzzEditMetadata -fuzztime=10s ./vips
 CGO_ENABLED=0 go test ./... -count=1
 go run ./examples/basic /tmp/out.png
 ```
@@ -618,6 +694,8 @@ Runnable examples live in [`examples/`](examples):
   second panel.
 - `examples/read` — print metadata and capabilities for an image file (or a
   generated sample).
+- `examples/edit` — generate a PNG, write descriptive metadata and print the
+  re-probed XMP fields.
 
 ## Contributing
 

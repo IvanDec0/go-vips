@@ -290,8 +290,10 @@ type ImageMetadata = core.ImageMetadata
 type EXIF = core.EXIF
 
 // MetadataReport is a structured header-only metadata report produced by
-// ProbeMetadata. Width and Height are derived from container headers and are
-// zero when dimensions cannot be derived without decoding pixels.
+// ProbeMetadata and EditMetadata. Width and Height are derived from container
+// headers and are zero when dimensions cannot be derived without decoding
+// pixels. Warnings lists non-fatal observations, including EXIF descriptive
+// values that differ from matching XMP fields; EXIF is never modified.
 type MetadataReport = core.MetadataReport
 
 // GPS holds decimal GPS coordinates parsed from EXIF. Present is true when GPS
@@ -302,8 +304,28 @@ type GPS = core.GPS
 // IPTC holds common IPTC-IIM metadata fields.
 type IPTC = core.IPTC
 
-// XMP holds an embedded XMP packet (raw XML, bounded by the probe).
+// XMP holds an embedded XMP packet (raw XML, bounded by the probe) and the
+// descriptive fields parsed from its dc and xmp properties: Creator, Copyright,
+// Title, Description, Keywords, DateCreated (xmp:CreateDate) and DateModified
+// (xmp:ModifyDate). Parsed fields are empty when absent or when the packet
+// cannot be parsed.
 type XMP = core.XMP
+
+// MetadataEdit describes bounded descriptive metadata edits for EditMetadata.
+// Every field is optional: a nil pointer leaves the current value unchanged,
+// while a non-nil pointer sets it. A pointer to an empty string clears the
+// field; Keywords is a pointer to the complete replacement list, so a pointer
+// to an empty slice clears all keywords.
+//
+// Creator maps to XMP dc:creator and (in JPEG) IPTC Byline 2:80; Copyright to
+// dc:rights and IPTC Copyright Notice 2:116; Title to dc:title and IPTC Object
+// Name 2:05; Description to dc:description and IPTC Caption/Abstract 2:120;
+// Keywords to dc:subject and repeated IPTC Keywords 2:25; DateCreated to
+// xmp:CreateDate and IPTC Date Created 2:55 (CCYYMMDD); DateModified to
+// xmp:ModifyDate. Date values must be ISO 8601 dates or date-times such as
+// 2026-12-28 or 2026-12-28T10:00:00Z. EXIF, GPS, ICC and other metadata are
+// preserved untouched.
+type MetadataEdit = core.MetadataEdit
 
 // ICC describes an embedded ICC profile (presence, size and description).
 type ICC = core.ICC

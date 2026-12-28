@@ -68,6 +68,20 @@ func ExampleScrubMetadata() {
 	// Output: png true 0 160 90
 }
 
+func ExampleEditMetadata() {
+	title := "Sunset"
+	creator := "Ada Lovelace"
+	out, report, err := vips.EditMetadata(examplePNG(), vips.MetadataEdit{
+		Title:   &title,
+		Creator: &creator,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(vips.DetectFormat(out), report.XMP.Present, report.XMP.Title, report.XMP.Creator)
+	// Output: png true Sunset Ada Lovelace
+}
+
 func ExampleTransform() {
 	out, err := vips.Transform(examplePNG(), vips.Options{
 		Width:   80,

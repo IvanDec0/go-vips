@@ -129,6 +129,90 @@ func FuzzScrubMetadata(f *testing.F) {
 	})
 }
 
+func FuzzEditMetadata(f *testing.F) {
+	for _, seed := range probeFuzzSeeds() {
+		f.Add(seed)
+	}
+	f.Add(scrubJPEGMetadataFixture())
+	f.Add(scrubPNGMetadataFixture())
+	f.Add(scrubWebPMetadataFixture())
+	f.Fuzz(func(t *testing.T, data []byte) {
+		creator := "Fuzz & <Creator>"
+		copyright := "Fuzz Copyright"
+		title := "Fuzz Title"
+		description := "Fuzz Description"
+		keywords := []string{"fuzz", "k&k"}
+		dateCreated := "2026-12-28T10:00:00Z"
+		dateModified := "2026-12-29"
+		edit := vips.MetadataEdit{
+			Creator:      &creator,
+			Copyright:    &copyright,
+			Title:        &title,
+			Description:  &description,
+			Keywords:     &keywords,
+			DateCreated:  &dateCreated,
+			DateModified: &dateModified,
+		}
+		inputCopy := append([]byte(nil), data...)
+		out, report, err := vips.EditMetadata(data, edit)
+		if err != nil {
+			if out != nil || report != nil {
+				t.Fatalf("output or report returned alongside error: %v", err)
+			}
+			return
+		}
+		if !bytes.Equal(data, inputCopy) {
+			t.Fatal("EditMetadata mutated the input slice")
+		}
+		if report == nil {
+			t.Fatal("nil report without error")
+		}
+		if len(out) == 0 {
+			t.Fatal("successful edit returned empty output")
+		}
+		if report.Format == vips.FormatUnknown {
+			t.Fatal("successful edit has unknown format")
+		}
+		if !report.XMP.Present || report.XMP.Creator != creator || report.XMP.Copyright != copyright ||
+			report.XMP.Title != title || report.XMP.Description != description ||
+			report.XMP.DateCreated != dateCreated || report.XMP.DateModified != dateModified ||
+			!editStringSlicesEqual(report.XMP.Keywords, keywords) {
+			t.Fatalf("edited XMP fields not reflected in report: %+v", report.XMP)
+		}
+		probed, err := vips.ProbeMetadata(out)
+		if err != nil {
+			t.Fatalf("output failed ProbeMetadata: %v", err)
+		}
+		if probed.Format != report.Format {
+			t.Fatalf("output format = %s, want %s", probed.Format, report.Format)
+		}
+		if probed.XMP.Title != title || probed.XMP.Creator != creator ||
+			probed.XMP.Copyright != copyright || probed.XMP.Description != description ||
+			probed.XMP.DateCreated != dateCreated || probed.XMP.DateModified != dateModified ||
+			!editStringSlicesEqual(probed.XMP.Keywords, keywords) {
+			t.Fatalf("output XMP fields = %+v", probed.XMP)
+		}
+		if report.Format == vips.FormatJPEG {
+			if !probed.IPTC.Present || probed.IPTC.Title != title || probed.IPTC.Byline != creator ||
+				probed.IPTC.Copyright != copyright || probed.IPTC.Caption != description ||
+				probed.IPTC.DateCreated != "20261228" ||
+				!editStringSlicesEqual(probed.IPTC.Keywords, keywords) {
+				t.Fatalf("output IPTC fields = %+v", probed.IPTC)
+			}
+		}
+		if len(out) > 1<<20*4 && len(out) > len(data)*4 {
+			t.Fatalf("edited output unexpectedly large: %d -> %d", len(data), len(out))
+		}
+		outAgain, _, err := vips.EditMetadata(out, edit)
+		if err != nil {
+			t.Fatalf("second EditMetadata failed: %v", err)
+		}
+		if !bytes.Equal(out, outAgain) {
+			t.Fatal("applying the same edit twice changed bytes")
+		}
+	})
+}
+
 func FuzzDetectFormat(f *testing.F) {
 	f.Add([]byte{0xFF, 0xD8, 0xFF, 0xE0})
 	f.Add([]byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A})

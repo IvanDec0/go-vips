@@ -193,6 +193,56 @@ func ScrubMetadataFile(path string, opts ScrubOptions) ([]byte, *ScrubReport, er
 	return engine.ScrubMetadataFile(path, opts)
 }
 
+// EditMetadata updates bounded descriptive metadata fields in a JPEG, PNG or
+// WebP container without decoding or re-encoding pixel data. It returns new
+// encoded bytes and a header-only MetadataReport of the output; the input
+// slice is never modified.
+//
+// Each non-nil pointer in MetadataEdit sets the corresponding field and a
+// pointer to an empty string clears it; Keywords points to the full replacement
+// list, so a pointer to an empty slice clears all keywords. An all-nil
+// MetadataEdit is a validated no-op that returns a copy of the input. Applying
+// the same edit twice produces identical bytes, and field order in the XMP
+// packet is fixed (keywords keep their supplied order).
+//
+// XMP is written to each format's standard slot: JPEG APP1
+// (http://ns.adobe.com/xap/1.0/), PNG iTXt keyword XML:com.adobe.xmp and WebP
+// XMP plus VP8X feature flag. When an XMP edit is applied, the existing XMP
+// packet is rewritten with the supported descriptive fields (Creator,
+// Copyright, Title, Description, Keywords, DateCreated, DateModified); fields
+// not mentioned in MetadataEdit are carried over when they can be parsed from
+// the old packet, unknown XMP properties are dropped, and when no supported
+// fields remain the XMP block is removed. In JPEG, Title, Description, Creator,
+// Copyright, Keywords and DateCreated are also merged into IPTC-IIM resource
+// 0x0404 in APP13, preserving other Photoshop 8BIM resources and unedited IPTC
+// datasets; IPTC dates are written as CCYYMMDD.
+//
+// Compressed image payloads, EXIF/GPS, ICC profiles, JPEG COM comments, PNG
+// text chunks other than XMP and unrelated chunks/segments are copied
+// byte-for-byte. Existing EXIF descriptive values that conflict with an edited
+// field are left untouched and reported in MetadataReport.Warnings. Edited
+// DateCreated and DateModified values must be ISO 8601 dates or date-times;
+// other invalid values (including invalid XML text or an empty keyword) return
+// ErrInvalidOption.
+//
+// Empty input returns ErrEmptyInput, undetected input returns
+// ErrUnsupportedFormat, and formats other than JPEG/PNG/WebP (including TIFF,
+// GIF, BMP, PPM, QOI and SVG) return ErrUnsupportedOperation. Malformed or
+// truncated containers return an error and no output. Values exceeding the
+// format bounds (field/keyword limits, JPEG APP1 XMP segment, PNG/WebP XMP cap,
+// APP13 segment or RIFF size) return ErrMetadataTooLarge.
+func EditMetadata(data []byte, edit MetadataEdit) ([]byte, *MetadataReport, error) {
+	return engine.EditMetadata(data, edit)
+}
+
+// EditMetadataFile reads an image file, edits its descriptive metadata and
+// returns the new bytes without modifying the file on disk. See EditMetadata
+// for field mapping, preservation and errors; an empty path returns
+// ErrInvalidOption.
+func EditMetadataFile(path string, edit MetadataEdit) ([]byte, *MetadataReport, error) {
+	return engine.EditMetadataFile(path, edit)
+}
+
 // ReadMetadataReader reads header metadata from an io.Reader.
 func ReadMetadataReader(r io.Reader, options ...LoadOption) (ImageMetadata, error) {
 	return engine.ReadMetadataReader(r, options...)

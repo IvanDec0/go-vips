@@ -176,6 +176,28 @@ func ScrubMetadataFile(path string, opts core.ScrubOptions) ([]byte, *core.Scrub
 	return ScrubMetadata(data, opts)
 }
 
+// EditMetadata updates bounded descriptive metadata in a JPEG, PNG or WebP
+// container without decoding or re-encoding pixel data.
+func EditMetadata(data []byte, edit core.MetadataEdit) ([]byte, *core.MetadataReport, error) {
+	if len(data) == 0 {
+		return nil, nil, core.NewError("edit metadata", "", core.ErrEmptyInput)
+	}
+	return codec.EditMetadata(data, edit)
+}
+
+// EditMetadataFile reads an image file and returns its edited bytes without
+// modifying the file on disk.
+func EditMetadataFile(path string, edit core.MetadataEdit) ([]byte, *core.MetadataReport, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, nil, core.NewError("edit metadata", "path is empty", core.ErrInvalidOption)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, core.NewError("edit metadata", err.Error(), nil)
+	}
+	return EditMetadata(data, edit)
+}
+
 // ReadMetadataReader reads header metadata from an io.Reader.
 func ReadMetadataReader(r io.Reader, options ...core.LoadOption) (core.ImageMetadata, error) {
 	if r == nil {

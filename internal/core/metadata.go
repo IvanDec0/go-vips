@@ -21,6 +21,10 @@ type MetadataReport struct {
 	// formats). The bits are: 0x20 ICC, 0x10 alpha, 0x08 EXIF, 0x04 XMP,
 	// 0x02 animation.
 	VP8XFlags uint8
+	// Warnings holds non-fatal observations, such as EXIF descriptive values
+	// that differ from matching XMP fields while EXIF is preserved untouched.
+	// Both ProbeMetadata and EditMetadata populate it consistently.
+	Warnings []string
 }
 
 // GPS holds decimal GPS coordinates parsed from an EXIF GPS IFD. Present is
@@ -57,10 +61,20 @@ type IPTC struct {
 
 // XMP describes an embedded XMP packet. XML is the raw packet, capped to the
 // probe metadata limit; Truncated reports that the packet exceeded the limit.
+// Creator, Copyright, Title, Description, Keywords, DateCreated and
+// DateModified are parsed from the packet's dc and xmp descriptive properties
+// and are empty when absent or when the XML cannot be parsed.
 type XMP struct {
-	Present   bool
-	XML       string
-	Truncated bool
+	Present      bool
+	XML          string
+	Truncated    bool
+	Creator      string
+	Copyright    string
+	Title        string
+	Description  string
+	Keywords     []string
+	DateCreated  string
+	DateModified string
 }
 
 // ICC describes an embedded ICC profile. Size is the profile size in bytes
@@ -78,6 +92,31 @@ type TextEntry struct {
 	Language  string
 	Text      string
 	Truncated bool
+}
+
+// MetadataEdit describes bounded descriptive metadata edits for EditMetadata.
+// Every field is optional: a nil pointer leaves the current value unchanged,
+// while a non-nil pointer sets the value. A pointer to an empty string clears
+// that field; Keywords points to the complete replacement list, so a pointer
+// to an empty slice clears all keywords.
+//
+// Creator maps to XMP dc:creator and, for JPEG, IPTC Byline (2:80); Copyright
+// to dc:rights and IPTC Copyright Notice (2:116); Title to dc:title and IPTC
+// Object Name (2:05); Description to dc:description and IPTC Caption/Abstract
+// (2:120); Keywords to dc:subject and repeated IPTC Keywords (2:25);
+// DateCreated to xmp:CreateDate and IPTC Date Created (2:55, as CCYYMMDD) and
+// DateModified to xmp:ModifyDate. Date values must be ISO 8601 dates or
+// date-times (for example 2026-12-28 or 2026-12-28T10:00:00Z). XMP is written
+// for JPEG, PNG and WebP; IPTC-IIM is written only in JPEG APP13. EXIF, GPS,
+// ICC and other metadata are preserved untouched.
+type MetadataEdit struct {
+	Creator      *string
+	Copyright    *string
+	Title        *string
+	Description  *string
+	Keywords     *[]string
+	DateCreated  *string
+	DateModified *string
 }
 
 // MetadataKind identifies a class of embedded container metadata. Values are

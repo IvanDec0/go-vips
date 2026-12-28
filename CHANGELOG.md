@@ -8,6 +8,22 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Metadata editing API: `EditMetadata`, `EditMetadataFile`, `MetadataEdit` and
+  `ErrMetadataTooLarge`. It sets or clears bounded descriptive fields
+  (Creator, Copyright, Title, Description, Keywords, DateCreated, DateModified)
+  for JPEG, PNG and WebP without decoding or re-encoding pixels. XMP is written
+  to each format's standard slot as deterministic, XML-escaped RDF/XML
+  (JPEG APP1, PNG `iTXt` `XML:com.adobe.xmp`, WebP `XMP ` with VP8X flag), and
+  JPEG also merges IPTC-IIM in APP13 resource 0x0404 while preserving other
+  Photoshop resources and unedited IPTC datasets. EXIF/GPS, ICC profiles,
+  comments, PNG text chunks, other segments/chunks and compressed image
+  payloads stay byte-identical; conflicting EXIF values are reported through
+  `MetadataReport.Warnings`. `MetadataReport.XMP` now also exposes parsed
+  Creator, Copyright, Title, Description, Keywords, DateCreated and
+  DateModified fields from probes. Tests cover round-trips, clearing, XML
+  escaping, payload/pixel identity, existing XMP/IPTC replacement and resource
+  merging, validation/bounds, malformed inputs, a fuzz target
+  (`FuzzEditMetadata`), benchmarks and `examples/edit`.
 - Image comparison API: `Image.Compare` and the `Compare` bytes helper return a
   `CompareResult` with `MAE`, `RMSE`, `PSNR`, single-scale luma `SSIM`,
   `DiffPixels`, `DiffRatio`, differing-pixel `DiffBounds` and an optional RGBA
