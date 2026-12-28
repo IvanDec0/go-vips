@@ -493,8 +493,11 @@ type ImageMetadata struct {
 
 // EXIF contains the common EXIF fields parsed from the image.
 type EXIF struct {
+	ImageDescription        string
 	Make                    string
 	Model                   string
+	Artist                  string
+	Copyright               string
 	Orientation             int
 	XResolution             string
 	YResolution             string
@@ -544,6 +547,8 @@ type EXIF struct {
 	GPSDestBearingRef       string
 	GPSDestBearing          string
 	GPSDateStamp            string
+	InteroperabilityIndex   string
+	InteroperabilityVersion string
 }
 
 // AccessMode selects the loader access pattern (compatibility setting).
