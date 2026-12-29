@@ -64,7 +64,7 @@ func SetMaxDimension(limit int) {
 func maxDimensionLimit() int { return int(maxDimension.Load()) }
 
 // Version returns the pure-Go engine version string.
-func Version() string { return "go-vips 0.3.0 (pure Go)" }
+func Version() string { return "go-vips 0.4.0 (pure Go)" }
 
 // MajorVersion returns 0 for the pure-Go engine; there is no libvips version.
 func MajorVersion() int { return 0 }
